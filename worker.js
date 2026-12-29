@@ -38,12 +38,42 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/refresh-name'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/refresh-name','/search'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
  }
 };
+async function searchCreators(req){
+ if(Number(req.headers.get('Content-Length'))>500)return new Response(null,{status:400});
+ const q=(await req.text()).trim();
+ if(!q||q.length>60||/[\x00-\x1f]/.test(q))return new Response(null,{status:400});
+ try{
+  const page=await fetch(site+'/search?'+new URLSearchParams({q}),{redirect:'manual',signal:AbortSignal.timeout(10000)});
+  if(!page.ok)return new Response(null,{status:page.status===429?429:502});
+  const creators=new Map();
+  let item=null,recognized=false;
+  await new HTMLRewriter()
+   .on('.search-form,.search-results',{element(){recognized=true}})
+   .on('.search-results a.creator-info[href]',{element(el){
+    const id=/^\/creators\/([1-9]\d{0,9})\/?$/.exec(el.getAttribute('href'))?.[1];
+    item=id?{id,name:'',photo:''}:null;
+    el.onEndTag(()=>{
+     if(item&&item.name.trim())creators.set(id,{...item,name:item.name.trim()});
+     item=null;
+    });
+   }})
+   .on('.creator-info .creator-name',{text(t){if(item)item.name+=t.text}})
+   .on('.creator-info .profile-image',{element(el){
+    const src=/url\(\s*["']?([^"')\s]+)/.exec(el.getAttribute('style')||'')?.[1];
+    if(!item||!src)return;
+    const path='/uploads/creator/profile/'+item.id+'/';
+    if(src.startsWith(site+path)||src.startsWith(path))item.photo=new URL(src,site).href;
+   }}).transform(page).text();
+  if(!recognized)throw Error();
+  return Response.json([...creators.values()]);
+ }catch{return new Response(null,{status:502})}
+}
 async function profile(cid){
  if(!/^[1-9]\d{0,9}$/.test(cid||''))return new Response(null,{status:400});
  const r=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(8000)});
@@ -243,6 +273,7 @@ export class Watch{
     return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
    }finally{this.verifying=false}
   }
+  if(pathname==='/search')return searchCreators(req);
   if(pathname==='/profile')return profile(p.get('cid'));
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});

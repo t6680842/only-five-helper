@@ -17,6 +17,9 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 const call=(path,k='z'.repeat(40))=>fetch('http://localhost:8791/'+path,{method:'POST',headers:{Authorization:'Bearer '+k}});
 assert.equal((await call('start?cid=105','wrong')).status,403);
+const search=q=>fetch('http://localhost:8791/search',{method:'POST',body:q,headers:{Authorization:'Bearer '+'z'.repeat(40)}});
+assert.equal((await search('  ')).status,400);
+assert.deepEqual(await (await search('テスト')).json(),[{id:'107',name:'検索テスト',photo:'https://only-five.jp/uploads/creator/profile/107/example.png'}]);
 const save=(k='z'.repeat(40),email='example@example.com',password='testpassword')=>fetch('http://localhost:8791/credentials',{method:'POST',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
 assert.equal((await call('start?cid=105&auto=true')).status,400);
 const saved=await save();assert.equal(saved.status,200);
