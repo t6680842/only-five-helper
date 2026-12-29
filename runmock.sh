@@ -1,5 +1,6 @@
 set -eu
 node gas.test.mjs
+node scheduler.test.mjs
 export HOME=/tmp WRANGLER_SEND_METRICS=false
 sed 's/await fetch(/await fake(/g' gas.js > testgas.js
 cat mock.txt >> testgas.js
@@ -16,41 +17,58 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 const call=(path,k='z'.repeat(40))=>fetch('http://localhost:8791/'+path,{method:'POST',headers:{Authorization:'Bearer '+k}});
 assert.equal((await call('start?cid=105','wrong')).status,403);
-const save=(k='z'.repeat(40),email='example@example.com')=>fetch('http://localhost:8791/credentials',{method:'POST',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({email,password:'testpassword'})});
+const save=(k='z'.repeat(40),email='example@example.com',password='testpassword')=>fetch('http://localhost:8791/credentials',{method:'POST',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
 assert.equal((await call('start?cid=105&auto=true')).status,400);
 const saved=await save();assert.equal(saved.status,200);
 const status=await saved.text();assert(!status.includes('example@')&&!status.includes('testpassword'));
 assert.equal(JSON.parse(status).login,'saved');
+assert.equal(JSON.parse(status).verified,true);
+assert.equal((await save(undefined,'bad@example.com','wrong')).status,422);
+assert.equal((await save(undefined,'bad@example.com','offline')).status,502);
+assert.equal((await (await call('status')).json()).verified,true);
+assert.equal((await call('hit')).status,403);
+assert.equal((await call('schedule')).status,403);
 assert.equal((await call('forget')).status,200);
 assert.equal((await (await call('status')).json()).login,null);
 assert.equal((await save()).status,200);
-assert.equal((await call('start?cid=105&auto=true')).status,200);
-assert.equal((await save()).status,409);
 const a='a'.repeat(40),b='b'.repeat(40);
 const statusOf=async k=>(await call('status',k)).json();
+async function waitStopped(k){
+ for(let i=0;i<40;i++){
+  if(!(await statusOf(k)).active)return;
+  await new Promise(r=>setTimeout(r,250));
+ }
+ throw Error('monitor still running');
+}
 assert.equal((await statusOf(a)).slot,1);
 assert.equal((await statusOf(a)).login,null);
 assert.equal((await call('start?cid=105&auto=true',a)).status,400);
 assert.equal((await call('inventory?cid=105',a)).status,403);
-assert.equal((await call('start?cid=105',a)).status,200);
-assert.equal((await call('start?cid=105',b)).status,200);
+assert.equal((await call('start?cid=105&auto=false')).status,400);
+assert.equal((await call('start?cid=105',a)).status,400);
+assert.equal((await save(a)).status,200);
+assert.equal((await save(b,'guest@example.com')).status,200);
+assert.equal((await call('start?cid=105&auto=true')).status,200);
+assert.equal((await save()).status,409);
+assert.equal((await call('start?cid=105&auto=true',a)).status,200);
+assert.equal((await call('start?cid=105&auto=true',b)).status,200);
 await call('stop',b);
 assert(!(await statusOf(b)).active);
-assert.equal((await save(b,'guest@example.com')).status,200);
 assert.equal((await call('start?cid=106&auto=true',b)).status,200);
 assert((await statusOf(a)).active);
-await new Promise(r=>setTimeout(r,1800));
+
 assert.match((await statusOf(a)).message,/監視中/);
 assert.match((await (await call('status')).json()).message,/監視中/);
-await new Promise(r=>setTimeout(r,3200));
+await waitStopped();
+await waitStopped(a);await waitStopped(b);
 const s=await(await call('status')).json();console.log(s.message);
 assert.equal(s.url,'https://checkout.stripe.com/g/pay/cs_test_dummy#keep');
-assert.equal((await statusOf(a)).url,'https://only-five.jp/posts/1');
-assert.equal((await statusOf(a)).notify,false);
+assert.equal((await statusOf(a)).url,s.url);
+assert.equal((await statusOf(a)).notify,true);
 const guest=await statusOf(b);
 assert(guest.url.endsWith('#guest')&&guest.message.includes('メール送信済み'));
 assert(!JSON.stringify(guest).includes('@example.com'));
-assert(!(await statusOf(a)).message.includes('メール'));
+assert((await statusOf(a)).message.includes('メール'));
 assert(s.message.includes('メール送信済み'));
 assert.equal((await call('start?cid=105&auto=true')).status,200);
 await new Promise(r=>setTimeout(r,1200));
@@ -58,17 +76,16 @@ assert((await statusOf()).active);
 await call('stop');
 assert.equal((await statusOf()).holds.length,1);
 assert.equal((await call('start?cid=107&auto=true')).status,200);
-await new Promise(r=>setTimeout(r,1600));
+await waitStopped();
 const second=await statusOf();
 assert.deepEqual(second.holds.map(h=>h.post),['1','2']);
 assert.equal(second.holds[0].url,s.url);
 assert.equal(second.holds[1].url,guest.url);
 assert.match(second.message,/メール送信を確認できません/);
 assert.equal((await statusOf(b)).holds.length,1);
-assert.equal((await statusOf(a)).holds.length,0);
-await call("start?cid=107",a);
-await new Promise(r=>setTimeout(r,1400));
-assert.deepEqual((await statusOf(a)).available,["https://only-five.jp/posts/1","https://only-five.jp/posts/2"]);
+assert.equal((await statusOf(a)).holds.length,1);
+assert.deepEqual(await (await call('profile?cid=3130')).json(),{name:'テスト',photo:'https://only-five.jp/uploads/creator/profile/3130/test.png'});
+assert.equal((await call('profile?cid=xxx')).status,400);
 console.log('同一投稿の除外、別投稿の確保、通知、履歴の分離 OK');
 const member=(op='list',version='',k,slot=3)=>call('members?slot='+slot+'&op='+op+'&version='+version,k);
 assert.equal((await member('issue','',a)).status,403);
@@ -81,12 +98,21 @@ assert.equal((await member('issue')).status,409);
 assert.equal((await member('list','',k)).status,403);
 assert.equal((await member('issue','',k,4)).status,403);
 assert.equal((await (await member()).json()).issued,undefined);
+assert.equal((await (await member()).json()).used,false);
 assert.equal((await statusOf(k)).slot,3);
+assert.equal((await (await member()).json()).used,true);
+assert.equal((await call('activity',k)).status,403);
 assert.equal((await save(k,'guest@example.com')).status,200);
 assert.equal((await call('start?cid=106&auto=true',k)).status,200);
-await new Promise(r=>setTimeout(r,1500));
+await waitStopped(k);
 assert.equal((await statusOf(k)).holds.length,1);
 assert.equal((await call('start?cid=106&auto=true',k)).status,200);
+await new Promise(r=>setTimeout(r,4200));
+const activity=await (await member()).json();
+assert.equal(activity.phase,'watching');
+assert.equal(activity.creator,'106');
+assert(activity.lastUse&&activity.at);
+assert(!activity.url&&!activity.holds&&!activity.login&&!activity.hash);
 const disabled=await (await member('disable',first.version)).json();
 assert.equal(disabled.state,'disabled');
 assert.equal((await call('status',k)).status,403);
@@ -97,6 +123,7 @@ assert.equal((await statusOf(k)).login,'saved');
 assert.equal((await member('delete',enabled.version)).status,200);
 assert.equal((await call('status',k)).status,403);
 const fresh=await (await member('issue')).json();
+assert.equal((await (await member()).json()).used,false);
 assert.equal((await statusOf(fresh.issued)).login,null);
 assert.equal((await statusOf(fresh.issued)).holds.length,0);
 assert.equal((await call('status',k)).status,403);

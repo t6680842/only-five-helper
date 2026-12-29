@@ -2,8 +2,7 @@ import { CookieJar } from 'tough-cookie';
 const site='https://only-five.jp';
 function check(ok){if(!ok)throw Error('unexpected response')}
 const options=()=>({redirect:'manual',signal:AbortSignal.timeout(8000),cache:'no-store'});
-export async function checkout(env,post,begin,stage){
- check(/^https:\/\/only-five\.jp\/posts\/\d+$/.test(post));
+async function signIn(env,stage){
  const jar=new CookieJar();
  async function shop(url,init={}){
   check(new URL(url).origin===site);
@@ -27,7 +26,29 @@ export async function checkout(env,post,begin,stage){
   'session[password]':env.OF_PASSWORD,commit:fields.get('commit')||'ログイン'})});
  const dest=res.headers.get('location');
  await res.body?.cancel();
+ if([200,401,422].includes(res.status)||dest&&new URL(dest,login).pathname.startsWith('/login'))throw Error('login');
+ if(res.status===429)throw Error('rate-limit');
  check([302,303].includes(res.status)&&dest&&new URL(dest,login).origin===site&&!new URL(dest,login).pathname.startsWith('/login'));
+ return shop;
+}
+// Only inspect the public home page with the new session. Never follow a checkout redirect.
+export async function verifyLogin(account){
+ const shop=await signIn(account,()=>{});
+ const home=await shop(site+'/');
+ check(home.status===200);
+ let signedIn=false,login=false;
+ await new HTMLRewriter()
+  .on('.header-right a.account-button[href]',{element(el){
+   signedIn||=/^\/accounts\/\d+\/mypage\/?$/.test(el.getAttribute('href'));
+  }})
+  .on('.header-right a[href="/login"]',{element(){login=true}})
+  .transform(home).text();
+ if(login)throw Error('login');
+ check(signedIn);
+}
+export async function checkout(env,post,begin,stage){
+ check(/^https:\/\/only-five\.jp\/posts\/\d+$/.test(post));
+ const shop=await signIn(env,stage);
  if(!await begin())return;
  stage('購入確認');
  const target=post+'/charge_confirmation';

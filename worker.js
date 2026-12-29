@@ -1,7 +1,8 @@
+import {Scheduler,schedulerId,RENEW} from './scheduler.js';
 import {createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {seal,unlock} from './credentials.js';
-import {checkout} from './checkout.js';
+import {checkout,verifyLogin} from './checkout.js';
 import {configured,notify} from './gas.js';
 const site='https://only-five.jp';
 // A replacement guest key must never inherit the previous user's data.
@@ -29,7 +30,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url), origin=req.headers.get('Origin');
   if(origin && origin!==url.origin && origin!==(env.PAGES_ORIGIN||'https://t6680842.github.io'))return new Response(null,{status:403});
-  const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST','Cache-Control':'no-store','Vary':'Origin'};
+  const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST','Access-Control-Max-Age':'7200','Cache-Control':'no-store','Vary':'Origin'};
   if(req.method==='OPTIONS')return new Response(null,{headers});
   const user=authorized(req,env);
   const admin=url.pathname==='/members'&&user?.i===0;
@@ -37,12 +38,26 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
  }
 };
+async function profile(cid){
+ if(!/^[1-9]\d{0,9}$/.test(cid||''))return new Response(null,{status:400});
+ const r=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(8000)});
+ if(!r.ok)return new Response(null,{status:r.status===404?404:502});
+ let name='',photo='';
+ await new HTMLRewriter()
+  .on('.profile-main .creator-name',{text(t){name+=t.text}})
+  .on('meta[property="og:image"]',{element(el){
+   const src=el.getAttribute('content')||'';
+   if(src.startsWith(site+'/uploads/creator/profile/'+cid+'/'))photo=src;
+  }}).transform(r).text();
+ if(!name.trim())return new Response(null,{status:404});
+ return Response.json({name:name.trim(),photo});
+}
 async function scan(cid){
  const response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(15000)});
  if(response.status===429)throw Error('rate-limit');
@@ -80,6 +95,25 @@ export class Watch{
   }
   return {i,key:createHmac('sha256',this.env.CONTROL_KEY).update('member:'+member.hash).digest('hex')};
  }
+ recordUse(){
+  const now=Date.now();
+  this.lastUse=now;
+  if(now-(this.kv.get('lastUse')||0)>=300000)this.kv.put('lastUse',now);
+ }
+ async activity(){
+  const job=this.kv.get('job');
+  const lastUse=this.lastUse||this.kv.get('lastUse')||null;
+  const used=!!(lastUse||job||this.kv.get('credentials'));
+  if(!job?.active||!job.auto)return {lastUse,used,phase:'stopped'};
+  const result={lastUse,used,creator:job.creator,phase:'processing'};
+  if(job.sent||job.pending||job.message.includes('ログイン中'))return result;
+  try{
+   const {at,joined}=await this.schedule('status',job);
+   result.at=at;
+   result.phase=!joined||!at?'waiting':Date.now()-at>30000?'delayed':'watching';
+  }catch{result.phase='unknown'}
+  return result;
+ }
  async members(req,p){
   if(authorized(req,this.env)?.i!==0)return denied();
   const slot=this.managedSlot();
@@ -87,11 +121,17 @@ export class Watch{
   const op=p.get('op')||'list';
   let member=this.kv.get('member'),issued;
   const legacy=!!this.env['FRIEND_KEY_'+slot];
-  if(legacy&&!member)return op==='list'?Response.json({slot,state:'legacy'}):conflict();
+  if(legacy&&!member){
+   if(op!=='list')return conflict();
+   const fixed=users(this.env).find(u=>u.i===slot);
+   if(!fixed)return Response.json({slot,state:'legacy',phase:'unknown'});
+   const info=await this.env.WATCH.get(fixed.id).fetch('https://internal/activity');
+   return Response.json({slot,state:'legacy',...await info.json()});
+  }
   if(op==='issue'){
    if(member)return conflict();
    issued='OFH'+slot+'-'+Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
-   member={slot,hash:digest(issued),enabled:true,version:crypto.randomUUID()};
+   member={slot,issuedAt:Date.now(),hash:digest(issued),enabled:true,version:crypto.randomUUID()};
    this.kv.put('member',member);
   }else if(op!=='list'){
    if(!member||member.version!==p.get('version'))return conflict();
@@ -99,29 +139,44 @@ export class Watch{
    const s=this.read();
    if(op==='delete'){
     if(s.active&&s.sent)return conflict();
+    this.lastUse=null;this.kv.delete('lastUse');
     this.kv.delete('member');this.kv.delete('credentials');this.kv.delete('job');
     member=null;
     await this.store.deleteAlarm();
+    if(s.active)await this.schedule('leave',s);
    }else{
     member.enabled=op==='enable';member.version=crypto.randomUUID();
     this.kv.put('member',member);
     if(!member.enabled&&s.active&&!s.sent){
-     s.active=false;s.message='キー無効のため監視停止';this.save(s);await this.cleanup(s);
+     s.active=false;delete s.pending;s.message='キー無効のため監視停止';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
     }
    }
   }
-  return Response.json({slot,state:!member?'empty':legacy?'conflict':member.enabled?'enabled':'disabled',version:member?.version,issued});
+  return Response.json({slot,state:!member?'empty':legacy?'conflict':member.enabled?'enabled':'disabled',version:member?.version,issued,
+   ...(member&&op==='list'?{tracked:!!member.issuedAt,...await this.activity()}:{})});
  }
- // Only public inventory enters this per-creator object. Never forward a user's request.
- async inventory(cid){
-  if(!/^[1-9]\d{0,9}$/.test(cid)||this.env.WATCH.idFromName('inventory:'+cid).toString()!==this.id)
-   return new Response(null,{status:403});
-  if(!this.pending&&(!this.snapshot||Date.now()-this.snapshot.at>=3000)){
-   this.pending=scan(cid).then(urls=>({urls}),err=>({error:err.message==='rate-limit'?'rate-limit':'scan'}))
-    .then(data=>this.snapshot={...data,at:Date.now()}).finally(()=>{this.pending=null});
+ scheduler(){
+  return this.shared??=new Scheduler(this.store,this.env,scan);
+ }
+ async schedule(op,s){
+  const stub=this.env.WATCH.get(schedulerId(this.env));
+  const excluded=s.holds.map(({post,until})=>({post,until}));
+  const r=await stub.fetch('https://internal/schedule',{method:'POST',
+   body:JSON.stringify({op,user:this.id,id:s.id,creator:s.creator,excluded})});
+  if(!r.ok)throw Error();
+  return r.json();
+ }
+ async hit(req){
+  const {id,creator,stock}=await req.json();
+  const s=this.read();
+  if(s.active&&s.id===id&&s.creator===creator&&!s.sent&&!s.pending){
+   // Queue checkout locally so a slow login cannot stall other users' scans.
+   s.pending=stock;
+   s.message=stock.error?'在庫確認でエラー':'在庫あり ・ 処理中';
+   this.save(s);
+   await this.store.setAlarm(Date.now());
   }
-  if(this.pending)await this.pending;
-  return Response.json(this.snapshot);
+  return new Response(null,{status:204});
  }
  read(){
   const s=this.kv.get('job')||{active:false,message:'停止中',url:''};
@@ -150,16 +205,28 @@ export class Watch{
  }
  async fetch(req){
   const {pathname,searchParams:p}=new URL(req.url);
-  if(pathname==='/inventory')return this.inventory(p.get('cid'));
+  if(pathname==='/activity')return Response.json(await this.activity());
+  if(pathname==='/schedule'&&this.id===schedulerId(this.env).toString())return this.scheduler().handle(req);
+  if(pathname==='/hit')return this.hit(req);
   if(pathname==='/members')return this.members(req,p);
   const user=this.user(req);
   if(!user)return new Response(null,{status:403});
+  if(user.i)this.recordUse();
+  if(pathname==='/profile')return profile(p.get('cid'));
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});
+   if(this.verifying)return conflict();
    let record;
    if(pathname==='/credentials'){
-    try{record=await seal(req,user.key)}
-    catch{return new Response(null,{status:400})}
+    this.verifying=true;
+    try{
+     try{record=await seal(req,user.key)}
+     catch{return new Response(null,{status:400})}
+     await verifyLogin(await unlock(record,{CONTROL_KEY:user.key}));
+     record.verified=true;
+    }catch(err){
+     return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
+    }finally{this.verifying=false}
    }
    if(this.read().active)return new Response(null,{status:409});
    if(!this.user(req))return denied();
@@ -167,16 +234,24 @@ export class Watch{
   }
   let s=this.read();
   if(pathname==='/start'){
-   if(s.active||(!s.post&&s.until>Date.now()))return new Response(null,{status:409});
+   if(this.verifying||s.active||(!s.post&&s.until>Date.now()))return new Response(null,{status:409});
    const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
-   if(!/^[0-9]{1,10}$/.test(creator||'')||auto&&!this.hasLogin())return new Response(null,{status:400});
-   s={holds:s.holds,id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視開始'};
-   this.save(s);await this.store.setAlarm(Date.now()+500);
+   if(!/^[0-9]{1,10}$/.test(creator||'')||!auto||!this.hasLogin())return new Response(null,{status:400});
+   s={holds:s.holds,id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視中'};
+   this.save(s);await this.store.setAlarm(Date.now());
   }else if(pathname==='/stop'&&s.active&&!s.sent){
-   s.active=false;s.message='停止中';this.save(s);await this.cleanup(s);
+   s.active=false;delete s.pending;s.message='停止中';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
+  }
+  let at;
+  if(pathname==='/status'&&s.active&&!s.pending&&!s.sent){
+   try{at=(await this.schedule('status',s)).at}catch{}
   }
   if(!this.user(req))return denied();
-  return Response.json({...this.read(),login:this.hasLogin(),slot:user.i,
+  const view=this.read();
+  delete view.pending;
+  if(view.active&&view.id===s.id&&at&&view.message==='監視中')
+   view.message+=' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
+  return Response.json({...view,verified:!!this.kv.get('credentials')?.verified,login:this.hasLogin(),slot:user.i,
    notify:!!(this.hasLogin()&&configured(this.env))});
  }
  hasLogin(){
@@ -184,27 +259,37 @@ export class Watch{
   return saved===undefined && this.user()?.i===0 ? (this.env.OF_LOGIN&&this.env.OF_PASSWORD?'legacy':null) : (saved?'saved':null);
  }
  async alarm(){
+  if(this.id===schedulerId(this.env).toString())return this.scheduler().tick();
   const s=this.read(),e=this.env;
   if(!s.active)return this.cleanup(s);
+  if(!s.auto){
+   s.active=false;s.message='旧監視を停止しました';this.save(s);return this.cleanup(s);
+  }
   const user=this.user();
   if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return this.cleanup(s)}
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
   let step='在庫確認',recipient;
   try{
    if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.cleanup(s);return}
-   const inv=e.WATCH.get(e.WATCH.idFromName('inventory:'+s.creator));
-   const stock=await (await inv.fetch('https://internal/inventory?cid='+s.creator)).json();
+   if(!s.pending){
+    // Existing per-user alarms migrate here on their next invocation.
+    if(s.message!=='監視中'){s.message='監視中';this.save(s)}
+    const renew=Math.min(Date.now()+RENEW,s.holds[0]?.until??Infinity);
+    await this.store.setAlarm(renew);
+    if(!current())return;
+    await this.schedule('join',s);
+    if(!current())await this.schedule('leave',s);
+    return;
+   }
+   const stock=s.pending;
+   delete s.pending;
    if(stock.error)throw Error(stock.error);
    const urls=stock.urls||[stock.url].filter(Boolean);
-   s.url=urls.find(url=>!s.auto||!s.holds.some(h=>h.post===url.split('/').pop()))||'';
+   s.url=urls.find(url=>!s.holds.some(h=>h.post===url.split('/').pop()))||'';
    if(!current())return;
-   if(!s.url){
-    s.message='監視中 ・ '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
-    this.save(s);await this.store.setAlarm(Math.max(Date.now()+100,stock.at+3000));return;
-   }
-   if(!s.auto)s.available=urls;
+   if(!s.url){this.save(s);await this.store.setAlarm(Date.now());return}
    s.message='在庫あり ・ '+urls.length+'件';
-   if(s.auto){
+   {
     s.message='在庫あり ・ ログイン中';this.save(s);
     step='ログイン情報の復号（操作キー変更後は再登録してください）';
     const record=this.kv.get('credentials');
