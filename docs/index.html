@@ -173,10 +173,16 @@ function postCard(row,h){
   }
  }).catch(()=>{title.textContent='投稿情報を取得できませんでした'});
 }
+let expiryTimer;
 function historyList(holds){
+ clearTimeout(expiryTimer);
+ const now=Date.now();
+ holds=holds.filter(h=>h.until>now);
  const box=$('holds');
  box.replaceChildren();box.hidden=!holds.length;
  if(!holds.length)return;
+ // Expire links locally even when the status request fails or monitoring continues.
+ expiryTimer=setTimeout(()=>historyList(holds),Math.min(...holds.map(h=>h.until))-now+50);
  const title=document.createElement('h2');title.textContent='購入履歴';box.append(title);
  for(const h of holds.slice().reverse()){
   const row=document.createElement('article');
@@ -326,9 +332,14 @@ $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
 $('link').hidden=!!s.post||!/^https:\/\/(?:only-five\.jp|checkout\.stripe\.com)\//.test(s.url);
 $('link').href=$('link').hidden?'':s.url;
 clearTimeout(timer);monitoring=s.active;if(s.active&&!document.hidden)timer=setTimeout(()=>{if(!document.hidden)run('status')},action==='start'?4000:30000);
-else if(!s.active&&(holds.length||s.until))timer=setTimeout(()=>{historyList(holds.filter(h=>h.until>Date.now()));$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,(holds[0]?.until||s.until)-Date.now()+500))
+else if(!s.active&&!s.post&&s.until)timer=setTimeout(()=>{$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,s.until-Date.now()+500))
 }catch(e){
 if(id!==serial)return;
+if(action==='status'&&monitoring&&!document.hidden&&(!e.message.match(/^4/)||e.message==='429')){
+ timer=setTimeout(()=>{if(!document.hidden)run('status')},30000);
+ $('msg').textContent='状態を取得できません。30秒後に再確認します。';
+ return;
+}
 if(e.message==='403'){logout();$('msg').textContent='操作キーを確認してください';return}
 if(editing){
  $('start').disabled=$('forget').hidden;$('save').disabled=$('forget').disabled=false;
@@ -351,7 +362,7 @@ function logout(remove=true){
  ++generation;clearIssued();$('admin').open=false;$('admin').hidden=true;
  $('members').replaceChildren();$('adminMsg').textContent=$('storageMsg').textContent='';
  ++serial;clearTimeout(timer);monitoring=false;key=api=null;revision=slot=null;wipe();
- $('token').value=$('cid').value=$('notice').textContent=$('identity').textContent='';
+ $('loginName').textContent=$('token').value=$('cid').value=$('notice').textContent=$('identity').textContent='';
  resetSearch();$('query').value='';detailsCache.clear();statusProfile(null);historyList([]);preview();$('link').hidden=true;$('link').removeAttribute('href');
  $('account').open=false;$('privateArea').hidden=true;$('settings').hidden=false;$('msg').textContent='未接続';
 }
