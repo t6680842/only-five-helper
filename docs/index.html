@@ -1,10 +1,10 @@
 <!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>ONLY-FIVE-HELPER</title>
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}section:first-of-type{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
-button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#profile:not([hidden]),.target{display:flex;align-items:center;gap:14px;padding:12px;background:#eef4f1;margin-bottom:14px;border-radius:14px;overflow-wrap:anywhere}#profile img,.target img{width:54px;height:54px;object-fit:cover;border-radius:50%}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}</style>
+button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#profile:not([hidden]),.target{display:flex;align-items:center;gap:14px;padding:12px;background:#eef4f1;margin-bottom:14px;border-radius:14px;overflow-wrap:anywhere}#profile img,.target img{width:54px;height:54px;object-fit:cover;border-radius:50%}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members p{overflow-wrap:anywhere}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}#passBox{position:relative}#password{padding-right:54px}#eye{position:absolute;right:4px;top:10px;width:46px;height:46px;margin:0;padding:10px;background:transparent;color:#175f55;border:none;display:grid;place-items:center}#eye svg{width:24px;height:24px}#eye[aria-pressed=false] .slash{display:none}#eyeNote{font-size:14px;color:#924424}</style>
 <h1>ONLY-FIVE-HELPER</h1>
 <section><small>監視状況</small><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a></section>
-<section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><label><input id=remember type=checkbox checked>このブラウザで次回から自動ログイン</label><p id=rememberNote>操作キーを保存します。共用端末ではチェックを外してください。</p><button id=connect>ログイン</button></section>
+<section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><label><input id=remember type=checkbox checked>このブラウザで次回から自動ログイン</label><p id=rememberNote>操作キーと、今後登録するパスワードの暗号化コピーを保存します。共用端末ではチェックを外してください。</p><button id=connect>ログイン</button></section>
 <div id=privateArea hidden>
 <section id=holds hidden></section>
 <p id=identity></p>
@@ -21,7 +21,12 @@ button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b
 <details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
 <p>保存時にログインを確認します。決済URLの通知先はこのメールアドレスです。</p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
-<label>パスワード<input id=password type=password autocomplete=off maxlength=1024 required></label>
+<label for=password>パスワード</label>
+<div id=passBox><input id=password type=password autocomplete=off autocapitalize=none spellcheck=false maxlength=1024 required>
+<button id=eye type=button aria-label="パスワードを表示" aria-pressed=false>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden=true>
+<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
+<p id=eyeNote role=status></p>
 <button id=save>ログインを確認して保存</button><button id=forget>保存情報を削除</button>
 <p role=status id=notice></p></details>
 <section><label>クリエイターID<input id=cid inputmode=numeric placeholder="数字を入力"></label>
@@ -41,7 +46,7 @@ async function getProfile(cid){
  if(!r.ok)throw Error(r.status);
  return r.json();
 }
-function showProfile(box,cid,data,withID=false){
+function showProfile(box,cid,data){
  box.replaceChildren();
  if(data.photo?.startsWith('https://only-five.jp/uploads/creator/profile/'+cid+'/')){
   const img=document.createElement('img');
@@ -49,7 +54,7 @@ function showProfile(box,cid,data,withID=false){
   box.append(img);
  }
  const name=document.createElement('strong');name.textContent=data.name;
- if(withID)name.append(document.createElement('br'),'ID '+cid);
+ name.append(document.createElement('br'),'ID '+cid);
  box.append(name);
 }
 function preview(){
@@ -86,7 +91,79 @@ function historyList(holds){
   row.append('表示期限 '+new Date(h.until).toLocaleTimeString('ja-JP'));box.append(row);
  }
 }
-function wipe(){$('password').value='';$('email').value=''}
+let revision=null,slot=null,editVersion=0,dirty=false,shownSaved=false;
+const password=$('password'),eye=$('eye');
+function mask(){
+ password.type='password';
+ eye.setAttribute('aria-pressed','false');
+ eye.setAttribute('aria-label','パスワードを表示');
+ if(shownSaved){password.value='';shownSaved=false}
+}
+function wipe(){
+ ++editVersion;mask();dirty=false;password.value='';password.placeholder='';
+ $('email').value='';$('eyeNote').textContent='';
+}
+function deviceCopy(index,value){
+ return new Promise((resolve,reject)=>{
+  const open=indexedDB.open('only-five-helper-device',1);
+  open.onupgradeneeded=()=>open.result.createObjectStore('copies');
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result;
+   const tx=db.transaction('copies',value===undefined?'readonly':'readwrite');
+   const store=tx.objectStore('copies');
+   const request=value===undefined?store.get(index):value===null?store.delete(index):store.put(value,index);
+   tx.oncomplete=()=>{db.close();resolve(request.result)};
+   tx.onabort=()=>{db.close();reject(tx.error)};
+  };
+ });
+}
+const bytes=text=>new TextEncoder().encode(text);
+async function rememberPassword(index,tag,plain){
+ const deviceKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:bytes(tag)},deviceKey,bytes(plain));
+ await deviceCopy(index,{deviceKey,iv,cipher});
+}
+async function fillEmail(){
+ if(!key||!revision||dirty||!$('account').open||$('email').value)return;
+ const v=editVersion;
+ try{
+  const r=await fetch(api+'/account',{method:'POST',headers:{Authorization:'Bearer '+key},cache:'no-store',redirect:'error'});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(v===editVersion&&!dirty&&revision===data.revision)$('email').value=data.email;
+ }catch{if(v===editVersion)$('eyeNote').textContent='メールアドレスを取得できません。再入力してください。'}
+}
+$('account').ontoggle=()=>{
+ if($('account').open)fillEmail();
+ else{++editVersion;mask()}
+};
+$('email').oninput=()=>{++editVersion;dirty=true;mask();password.placeholder='';$('eyeNote').textContent=''};
+password.oninput=()=>{++editVersion;shownSaved=false;password.placeholder='';$('eyeNote').textContent=''};
+eye.onclick=async()=>{
+ if(password.type==='text'){mask();return}
+ if(!password.value){
+  if(!revision||dirty||!password.placeholder){password.focus();return}
+  const v=++editVersion;
+  try{
+   if(!$('remember').checked)throw Error();
+   const {deviceKey,iv,cipher}=await deviceCopy(slot);
+   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:bytes(revision)},deviceKey,cipher);
+   if(v!==editVersion||!$('account').open||document.hidden)return;
+   password.value=new TextDecoder().decode(plain);shownSaved=true;
+  }catch{
+   if(v===editVersion){
+    $('eyeNote').textContent='自動ログインを有効にし、このブラウザでパスワードを再入力して保存してください。';
+    password.focus();
+   }
+   return;
+  }
+ }
+ password.type='text';eye.setAttribute('aria-pressed','true');eye.setAttribute('aria-label','パスワードを隠す');
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){++editVersion;mask()}});
+
 window.addEventListener('pagehide',wipe);
 async function run(action,body){
 let id;
@@ -102,7 +179,21 @@ if(!r.ok)throw Error(r.status);
 const s=await r.json();
 if(id!==serial)return;
 $('account').hidden=!('login' in s);
-if($('privateArea').hidden||editing)$('account').open=!s.login;
+const tag=s.login?(s.revision||'legacy'):null;
+if($('privateArea').hidden||editing||revision!==tag){
+ wipe();slot=s.slot;revision=tag;
+ password.placeholder=tag?'••••••••':'';
+ if($('privateArea').hidden||editing)$('account').open=!s.login;
+ if(action==='credentials'){
+  $('email').value=JSON.parse(body).email;
+  if($('remember').checked&&s.revision){
+   try{await rememberPassword(slot,revision,JSON.parse(body).password)}
+   catch{if(id===serial)$('storageMsg').textContent='保存済みパスワードをこのブラウザで表示できません。'}
+  }else{await deviceCopy(slot,null).catch(()=>{})}
+ }else if(action==='forget'){await deviceCopy(slot,null).catch(()=>{})}
+ else if($('account').open)fillEmail();
+ if(id!==serial)return;
+}
 $('registered').textContent=s.verified?'ログイン確認済み':s.login?'登録済み（未確認）':'未登録';
 $('forget').hidden=!s.login;
 $('save').disabled=!!s.active;
@@ -113,7 +204,6 @@ $('stop').disabled=!s.active||s.sent===true;
 const holds=s.holds||[];
 historyList(holds);
 if(editing){
- wipe();
  $('notice').textContent=action==='forget'?'削除しました。':'ログインを確認し、保存しました。';
 }else if(s.active)$('notice').textContent='監視中は変更できません。';
 else $('notice').textContent='';
@@ -150,16 +240,16 @@ if(editing){
   409:'ほかの処理が進行中です。終了までお待ちください。'
  };
  $('notice').textContent=action==='credentials'?(messages[e.message]||'保存結果を確認できません。接続を確認してください。')+' パスワードを再入力して、もう一度保存してください。':'削除を確認できません。再接続してください。';
- if(action==='credentials'){$('password').value='';$('password').focus();$('notice').scrollIntoView({block:'nearest'})}
+ if(action==='credentials'){mask();password.placeholder='';$('password').value='';$('password').focus();$('notice').scrollIntoView({block:'nearest'})}
  return;
 }
 $('msg').textContent=e.message==='409'?'監視中、または旧設定の確保期限内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
 }
 function logout(remove=true){
- if(remove){try{localStorage.removeItem(storageName)}catch{}}
+ if(remove){if(slot!==null)deviceCopy(slot,null).catch(()=>{});try{localStorage.removeItem(storageName)}catch{}}
  ++generation;clearIssued();$('admin').open=false;$('admin').hidden=true;
  $('members').replaceChildren();$('adminMsg').textContent=$('storageMsg').textContent='';
- ++serial;clearTimeout(timer);monitoring=false;key=api=null;wipe();
+ ++serial;clearTimeout(timer);monitoring=false;key=api=null;revision=slot=null;wipe();
  $('token').value=$('cid').value=$('notice').textContent=$('identity').textContent='';
  historyList([]);preview();$('link').hidden=true;$('link').removeAttribute('href');
  $('account').open=false;$('privateArea').hidden=true;$('settings').hidden=false;$('msg').textContent='未接続';
@@ -173,7 +263,7 @@ $('connect').onclick=()=>{
 $('save').onclick=()=>{
  if(!$('email').reportValidity()||!$('password').reportValidity())return;
  const body=JSON.stringify({email:$('email').value.trim(),password:$('password').value});
- $('password').value='';run('credentials',body)
+ ++editVersion;mask();password.value='';password.placeholder='';run('credentials',body)
 };
 $('forget').onclick=()=>{if(confirm('自動確保用のログイン情報を削除しますか？'))run('forget')};
 for(const a of ['start','stop'])$(a).onclick=()=>run(a);
@@ -191,6 +281,9 @@ function renderMember(m,profiles){
  label.textContent='利用者 '+m.slot+' ・ '+({empty:'未発行',enabled:'有効',disabled:'無効',legacy:'Cloudflareで管理中',conflict:'Cloudflareのキーと重複'})[m.state];
  row.append(label);
  if(m.phase){
+  const account=document.createElement('p');
+  account.textContent='ログイン名 ・ '+(m.displayName||(m.registered?'未取得（再保存で更新）':'未登録'));
+  row.append(account);
   const usage=document.createElement('p');
   const recent=m.lastUse&&Date.now()-m.lastUse<120000;
   usage.textContent=m.lastUse?(recent?'利用中（直近2分）':'使用済み')+' ・ 最終利用 '+new Date(m.lastUse).toLocaleString('ja-JP'):
@@ -203,7 +296,7 @@ function renderMember(m,profiles){
    const box=document.createElement('div');box.className='target';
    box.textContent='ID '+m.creator+' ・ 読み込み中…';row.append(box);
    if(!profiles.has(m.creator))profiles.set(m.creator,getProfile(m.creator));
-   profiles.get(m.creator).then(data=>showProfile(box,m.creator,data,true))
+   profiles.get(m.creator).then(data=>showProfile(box,m.creator,data))
     .catch(()=>box.textContent='ID '+m.creator+' ・ プロフィール取得失敗');
   }
  }

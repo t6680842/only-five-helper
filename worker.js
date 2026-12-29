@@ -38,7 +38,7 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
@@ -103,9 +103,11 @@ export class Watch{
  async activity(){
   const job=this.kv.get('job');
   const lastUse=this.lastUse||this.kv.get('lastUse')||null;
-  const used=!!(lastUse||job||this.kv.get('credentials'));
-  if(!job?.active||!job.auto)return {lastUse,used,phase:'stopped'};
-  const result={lastUse,used,creator:job.creator,phase:'processing'};
+  const saved=this.kv.get('credentials');
+  const identity={registered:!!saved,displayName:saved?.displayName||null};
+  const used=!!(lastUse||job||saved);
+  if(!job?.active||!job.auto)return {...identity,lastUse,used,phase:'stopped'};
+  const result={...identity,lastUse,used,creator:job.creator,phase:'processing'};
   if(job.sent||job.pending||job.message.includes('ログイン中'))return result;
   try{
    const {at,joined}=await this.schedule('status',job);
@@ -212,6 +214,15 @@ export class Watch{
   const user=this.user(req);
   if(!user)return new Response(null,{status:403});
   if(user.i)this.recordUse();
+  if(pathname==='/account'){
+   const record=this.kv.get('credentials');
+   if(!this.hasLogin())return conflict();
+   try{
+    const account=await unlock(record,user.i?{CONTROL_KEY:user.key}:this.env);
+    if(!this.user(req))return denied();
+    return Response.json({email:account.OF_LOGIN,revision:record?.revision||'legacy'});
+   }catch{return conflict()}
+  }
   if(pathname==='/profile')return profile(p.get('cid'));
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});
@@ -222,8 +233,8 @@ export class Watch{
     try{
      try{record=await seal(req,user.key)}
      catch{return new Response(null,{status:400})}
-     await verifyLogin(await unlock(record,{CONTROL_KEY:user.key}));
-     record.verified=true;
+     record.displayName=await verifyLogin(await unlock(record,{CONTROL_KEY:user.key}));
+     record.verified=true;record.revision=crypto.randomUUID();
     }catch(err){
      return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
     }finally{this.verifying=false}
@@ -251,7 +262,7 @@ export class Watch{
   delete view.pending;
   if(view.active&&view.id===s.id&&at&&view.message==='監視中')
    view.message+=' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
-  return Response.json({...view,verified:!!this.kv.get('credentials')?.verified,login:this.hasLogin(),slot:user.i,
+  return Response.json({...view,revision:this.kv.get('credentials')?.revision,verified:!!this.kv.get('credentials')?.verified,login:this.hasLogin(),slot:user.i,
    notify:!!(this.hasLogin()&&configured(this.env))});
  }
  hasLogin(){

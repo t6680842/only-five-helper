@@ -31,20 +31,33 @@ async function signIn(env,stage){
  check([302,303].includes(res.status)&&dest&&new URL(dest,login).origin===site&&!new URL(dest,login).pathname.startsWith('/login'));
  return shop;
 }
-// Only inspect the public home page with the new session. Never follow a checkout redirect.
+// Verify the session on the home page, then read only its own account name.
 export async function verifyLogin(account){
  const shop=await signIn(account,()=>{});
  const home=await shop(site+'/');
  check(home.status===200);
- let signedIn=false,login=false;
+ let mypage='',login=false;
  await new HTMLRewriter()
   .on('.header-right a.account-button[href]',{element(el){
-   signedIn||=/^\/accounts\/\d+\/mypage\/?$/.test(el.getAttribute('href'));
+   const href=el.getAttribute('href');
+   if(/^\/accounts\/\d+\/mypage\/?$/.test(href))mypage=href;
   }})
   .on('.header-right a[href="/login"]',{element(){login=true}})
   .transform(home).text();
  if(login)throw Error('login');
- check(signedIn);
+ check(mypage);
+ // A missing display name must not invalidate a confirmed login.
+ try{
+  const page=await shop(site+mypage);
+  if(!page.ok)return null;
+  let name='',count=0;
+  await new HTMLRewriter().on('.mypage-account .account-details .account-name',{
+   element(){count++},text(chunk){name+=chunk.text}
+  }).transform(page).text();
+  name=name.trim().replace(/\s+/g,' ');
+  if(count!==1||!name||name.length>100||/[^\s@]+@[^\s@]+\.[^\s@]+/.test(name))return null;
+  return name;
+ }catch{return null}
 }
 export async function checkout(env,post,begin,stage){
  check(/^https:\/\/only-five\.jp\/posts\/\d+$/.test(post));
