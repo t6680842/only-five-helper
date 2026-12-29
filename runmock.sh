@@ -131,6 +131,20 @@ assert.equal(refreshed.displayName,activity.displayName);
 assert.equal((await call('start?cid=109&auto=true',k)).status,200);
 await waitStopped(k);
 assert.match((await statusOf(k)).message,/投稿一覧の形式/);
+for(const [cid,reason] of [[110,'HTTP 503'],[112,'通信エラー']]){
+ assert.equal((await call('start?cid='+cid+'&auto=true',k)).status,200);
+ await new Promise(r=>setTimeout(r,4200));
+ const retry=await statusOf(k);
+ assert(retry.active&&retry.message.includes(reason)&&retry.message.includes('再確認'));
+ const report=await (await member()).json();
+ assert.equal(report.phase,'retrying');
+ assert(report.retryMessage.includes(reason)&&!report.empty);
+ await call('stop',k);
+ assert(!(await statusOf(k)).active);
+}
+assert.equal((await call('start?cid=111&auto=true',k)).status,200);
+await waitStopped(k);
+assert.match((await statusOf(k)).message,/アクセス制限（429）/);
 assert.equal((await call('start?cid=108&auto=true',k)).status,200);
 await new Promise(r=>setTimeout(r,4300));
 const empty=await statusOf(k);

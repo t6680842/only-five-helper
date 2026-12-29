@@ -108,9 +108,17 @@ async function profile(cid){
  return Response.json({name:name.trim(),photo});
 }
 async function scan(cid){
- const response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(15000)});
- if(response.status===429)throw Error('rate-limit');
- if(!response.ok)throw Error('http-'+response.status);
+ const signal=AbortSignal.timeout(15000);
+ let response;
+ try{response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal})}
+ catch{throw Error(signal.aborted?'timeout':'network')}
+ if(!response.ok){
+  const error=Error(response.status===429?'rate-limit':'http-'+response.status);
+  const after=response.headers.get('Retry-After');
+  if(after)error.retryAt=/^\d+$/.test(after)?Date.now()+Number(after)*1000:Date.parse(after);
+  await response.body?.cancel().catch(()=>{});
+  throw error;
+ }
  let empty=false,anchor='',text='',seen=0,found=new Set(),bad=false;
  const reader=new HTMLRewriter()
  .on('.latest-posts .empty-post-grid',{element(){empty=true}})
@@ -121,14 +129,25 @@ async function scan(cid){
   e.onEndTag(()=>{
    seen++;
    if(!/残り\s*[1-9]/.test(text.normalize('NFKC')))return;
+   if(!URL.canParse(href,site)){bad=true;return}
    const u=new URL(href,site);
    if(u.origin!==site||!/^\/posts\/[0-9]+\/?$/.test(u.pathname))bad=true;
    else found.add(site+u.pathname.replace(/\/$/,''));
   });
  },text(chunk){text+=chunk.text}});
- await reader.transform(response).text();
+ try{await reader.transform(response).text()}
+ catch(e){
+  if(signal.aborted)throw Error('timeout');
+  if(e instanceof TypeError)throw Error('network');
+  throw e;
+ }
  if(bad||(!seen&&!empty))throw Error('structure');
  return [...found];
+}
+function retryMessage({code,count,at,next}){
+ const reason=code==='timeout'?'15秒でタイムアウト':code==='network'?'通信エラー':code.replace('http-','HTTP ');
+ const time=t=>new Date(t).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});
+ return '監視中 ・ '+time(at)+' '+reason+'（連続'+count+'回） ・ '+time(next)+' 以降に再確認（日本時間）';
 }
 export class Watch{
  constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
@@ -163,7 +182,8 @@ export class Watch{
   const result={...identity,lastUse,used,creator:job.creator,phase:'processing'};
   if(job.sent||job.pending||job.message.includes('ログイン中'))return result;
   try{
-   const {at,joined,empty}=await this.schedule('status',job);
+   const {at,joined,empty,retry}=await this.schedule('status',job);
+   if(retry)return {...result,phase:'retrying',retryMessage:retryMessage(retry)};
    result.empty=empty;
    result.at=at;
    result.phase=!joined||!at?'waiting':Date.now()-at>30000?'delayed':'watching';
@@ -329,13 +349,14 @@ export class Watch{
   }else if(pathname==='/stop'&&s.active&&!s.sent){
    s.active=false;delete s.pending;s.message='停止中';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
   }
-  let at,empty;
+  let at,empty,retry;
   if(pathname==='/status'&&s.active&&!s.pending&&!s.sent){
-   try{({at,empty}=await this.schedule('status',s))}catch{}
+   try{({at,empty,retry}=await this.schedule('status',s))}catch{}
   }
   if(!this.user(req))return denied();
   const view=this.read();
   delete view.pending;
+  if(view.active&&view.id===s.id&&retry&&view.message==='監視中')view.message=retryMessage(retry);
   if(view.active&&view.id===s.id&&at&&view.message==='監視中')
    view.message+=(empty?' ・ 在庫なし':'')+' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
   const saved=this.kv.get('credentials');
@@ -374,7 +395,7 @@ export class Watch{
    if(stock.error){
     const reason=stock.error==='structure'?'投稿一覧の形式を確認できません':
      /^http-\d{3}$/.test(stock.error)?'一覧取得 HTTP '+stock.error.slice(5):
-     stock.error==='rate-limit'?'アクセス制限（429）':'公開ページの通信エラー';
+     stock.error==='rate-limit'?'アクセス制限（429）':'公開ページの処理エラー';
     s.message='在庫確認で停止 ・ '+reason;
     s.active=false;this.save(s);await this.cleanup(s);return;
    }

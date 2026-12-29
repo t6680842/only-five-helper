@@ -47,3 +47,45 @@ now=3000;
 await h.q.tick();
 assert.equal(h.hits.at(-1)[0],'u1');
 assert.deepEqual(h.q.jobs(),{});
+
+// Shared recovery, independent creators, and stopping while waiting.
+now=0;
+let calls=0,others=0;
+const retry=harness(async cid=>{
+ if(cid==='2'){others++;return []}
+ calls++;
+ if(calls<=6)throw Error(calls===1?'timeout':'http-503');
+ return [];
+});
+await retry.join(1,'1');
+await retry.join(2,'2');
+for(const [i,delay] of [3,6,12,24,48,60].entries()){
+ await retry.q.tick();
+ const state=retry.q.jobs().u1.retry;
+ assert.equal(state.next,now+delay*1000);
+ assert.equal(state.count,i+1);
+ if(!i)await retry.join(3,'1');
+ await retry.join(1,'1');
+ assert.deepEqual(retry.q.jobs().u3.retry,state);
+ for(now+=PERIOD;now<state.next;now+=PERIOD)await retry.q.tick();
+ assert.equal(calls,i+1);
+}
+retry.q.remove('u3','j3');
+await retry.q.tick();
+assert.equal(retry.q.jobs().u1.retry,undefined);
+assert(!retry.q.jobs().u3);
+now+=PERIOD;
+await retry.q.tick();
+assert.equal(calls,8);
+assert.equal(others,now/PERIOD+1);
+assert.equal(retry.hits.length,0);
+for(const code of ['rate-limit','structure','http-403','http-404']){
+ const x=harness(async()=>{throw Error(code)});
+ await x.join(1,'1');await x.q.tick();
+ assert.equal(x.hits[0][1].stock.error,code);
+ assert.deepEqual(x.q.jobs(),{});
+}
+const wait=harness(async()=>{throw Object.assign(Error('http-503'),{retryAt:now+120000})});
+await wait.join(1,'1');await wait.q.tick();
+assert.equal(wait.q.jobs().u1.retry.next,now+120000);
+console.log('Shared backoff, recovery, stop, Retry-After and terminal errors OK');

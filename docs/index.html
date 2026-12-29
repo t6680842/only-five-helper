@@ -401,7 +401,7 @@ function renderMember(m,profiles){
   usage.textContent=m.lastUse?(recent?'利用中（直近2分）':'使用済み')+' ・ 最終利用 '+new Date(m.lastUse).toLocaleString('ja-JP'):
    m.used?'使用済み（時刻不明）':m.tracked?'未使用':'利用記録なし';
   const state=document.createElement('p');
-  state.textContent=({watching:'監視中',stopped:'停止中',processing:'確保処理中',waiting:'監視開始待ち',delayed:'監視の更新が遅れています',unknown:'監視状態を確認できません'})[m.phase];
+  state.textContent=m.retryMessage||({watching:'監視中',stopped:'停止中',processing:'確保処理中',waiting:'監視開始待ち',delayed:'監視の更新が遅れています',unknown:'監視状態を確認できません'})[m.phase];
   if(m.empty&&m.phase==='watching')state.append(' ・ 在庫なし');
   if(m.at)state.append(' ・ 最終確認 '+new Date(m.at).toLocaleTimeString('ja-JP'));
   row.append(usage,state);
