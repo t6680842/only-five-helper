@@ -20,6 +20,8 @@ button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b
 </details>
 <details id=account open hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
 <p>保存時にログインを確認します。決済URLの通知先はこのメールアドレスです。</p>
+<p id=loginName hidden></p>
+<button id=refreshName hidden>保存済みの情報でログイン名を再取得</button>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
 <label for=password>パスワード</label>
 <div id=passBox><input id=password type=password autocomplete=off autocapitalize=none spellcheck=false maxlength=1024 required>
@@ -167,13 +169,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){++editVers
 window.addEventListener('pagehide',wipe);
 async function run(action,body){
 let id;
-const editing=action==='credentials'||action==='forget';
+const editing=action==='credentials'||action==='forget',refreshing=action==='refresh-name';
 if(!api)return $('msg').textContent='接続設定を確認してください';
 const cid=$('cid').value.trim();
 if(action==='start'&&!/^(?!0+$)\d{1,10}$/.test(cid)){$('cid').focus();return}
 clearTimeout(timer);id=++serial;
 try{
-if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent=action==='credentials'?'ONLY-FIVEにログインして確認中…':'処理中…'}
+if(editing||refreshing){$('refreshName').disabled=true;$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent=action==='credentials'?'ONLY-FIVEにログインして確認中…':'処理中…'}
 const r=await fetch(api+'/'+action+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto=true':''),{method:'POST',body,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
 if(!r.ok)throw Error(r.status);
 const s=await r.json();
@@ -195,6 +197,10 @@ if($('privateArea').hidden||editing||revision!==tag){
  if(id!==serial)return;
 }
 $('registered').textContent=s.verified?'ログイン確認済み':s.login?'登録済み（未確認）':'未登録';
+$('loginName').hidden=!s.login;
+$('loginName').textContent='ログイン名 ・ '+(s.displayName||s.nameStatus||'未取得');
+$('refreshName').hidden=s.login!=='saved';
+$('refreshName').disabled=!!s.active;
 $('forget').hidden=!s.login;
 $('save').disabled=!!s.active;
 $('forget').disabled=s.active||!s.login;
@@ -205,6 +211,8 @@ const holds=s.holds||[];
 historyList(holds);
 if(editing){
  $('notice').textContent=action==='forget'?'削除しました。':'ログインを確認し、保存しました。';
+}else if(refreshing){
+ $('notice').textContent=s.nameStatus==='ok'?'ログイン名を更新しました。':'ログイン名を取得できません。'+(s.nameStatus||'');
 }else if(s.active)$('notice').textContent='監視中は変更できません。';
 else $('notice').textContent='';
 $('token').value='';
@@ -229,7 +237,8 @@ else if(!s.active&&(holds.length||s.until))timer=setTimeout(()=>{historyList(hol
 }catch(e){
 if(id!==serial)return;
 if(e.message==='403'){logout();$('msg').textContent='操作キーを確認してください';return}
-if(editing){
+if(editing||refreshing){
+ $('refreshName').disabled=false;
  $('start').disabled=$('forget').hidden;$('save').disabled=$('forget').disabled=false;
  $('account').open=true;
  const messages={
@@ -239,6 +248,7 @@ if(editing){
   502:'通信またはサイトの応答によりログインを確認できません。時間をおいてください。',
   409:'ほかの処理が進行中です。終了までお待ちください。'
  };
+ if(refreshing){$('notice').textContent=messages[e.message]||'再取得できません。通信を確認してください。';return}
  $('notice').textContent=action==='credentials'?(messages[e.message]||'保存結果を確認できません。接続を確認してください。')+' パスワードを再入力して、もう一度保存してください。':'削除を確認できません。再接続してください。';
  if(action==='credentials'){mask();password.placeholder='';$('password').value='';$('password').focus();$('notice').scrollIntoView({block:'nearest'})}
  return;
@@ -260,6 +270,7 @@ $('connect').onclick=()=>{
  clearTimeout(timer);wipe();$('account').hidden=true;
  api=location.hostname.endsWith('.workers.dev')?location.origin:'https://only-five-helper.t6680842.workers.dev';key=$('token').value.trim();run('status')
 };
+$('refreshName').onclick=()=>run('refresh-name');
 $('save').onclick=()=>{
  if(!$('email').reportValidity()||!$('password').reportValidity())return;
  const body=JSON.stringify({email:$('email').value.trim(),password:$('password').value});
@@ -282,7 +293,7 @@ function renderMember(m,profiles){
  row.append(label);
  if(m.phase){
   const account=document.createElement('p');
-  account.textContent='ログイン名 ・ '+(m.displayName||(m.registered?'未取得（再保存で更新）':'未登録'));
+  account.textContent='ログイン名 ・ '+(m.displayName||(m.registered?'未取得（本人の設定から再取得）':'未登録'));
   row.append(account);
   const usage=document.createElement('p');
   const recent=m.lastUse&&Date.now()-m.lastUse<120000;
@@ -290,6 +301,7 @@ function renderMember(m,profiles){
    m.used?'使用済み（時刻不明）':m.tracked?'未使用':'利用記録なし';
   const state=document.createElement('p');
   state.textContent=({watching:'監視中',stopped:'停止中',processing:'確保処理中',waiting:'監視開始待ち',delayed:'監視の更新が遅れています',unknown:'監視状態を確認できません'})[m.phase];
+  if(m.empty&&m.phase==='watching')state.append(' ・ 在庫なし');
   if(m.at)state.append(' ・ 最終確認 '+new Date(m.at).toLocaleTimeString('ja-JP'));
   row.append(usage,state);
   if(m.creator){

@@ -38,7 +38,7 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/refresh-name'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
@@ -61,9 +61,11 @@ async function profile(cid){
 async function scan(cid){
  const response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(15000)});
  if(response.status===429)throw Error('rate-limit');
- if(!response.ok)throw Error();
- let anchor='',text='',seen=0,found=new Set(),bad=false;
- const reader=new HTMLRewriter().on('a[href]',{element(e){
+ if(!response.ok)throw Error('http-'+response.status);
+ let empty=false,anchor='',text='',seen=0,found=new Set(),bad=false;
+ const reader=new HTMLRewriter()
+ .on('.latest-posts .empty-post-grid',{element(){empty=true}})
+ .on('a[href]',{element(e){
   anchor=e.getAttribute('href');e.onEndTag(()=>{anchor=''});
  }}).on('.remains-count',{element(e){
   text='';const href=anchor;
@@ -75,7 +77,9 @@ async function scan(cid){
    else found.add(site+u.pathname.replace(/\/$/,''));
   });
  },text(chunk){text+=chunk.text}});
- await reader.transform(response).text();if(!seen||bad)throw Error();return [...found];
+ await reader.transform(response).text();
+ if(bad||(!seen&&!empty))throw Error('structure');
+ return [...found];
 }
 export class Watch{
  constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
@@ -110,7 +114,8 @@ export class Watch{
   const result={...identity,lastUse,used,creator:job.creator,phase:'processing'};
   if(job.sent||job.pending||job.message.includes('ログイン中'))return result;
   try{
-   const {at,joined}=await this.schedule('status',job);
+   const {at,joined,empty}=await this.schedule('status',job);
+   result.empty=empty;
    result.at=at;
    result.phase=!joined||!at?'waiting':Date.now()-at>30000?'delayed':'watching';
   }catch{result.phase='unknown'}
@@ -223,6 +228,21 @@ export class Watch{
     return Response.json({email:account.OF_LOGIN,revision:record?.revision||'legacy'});
    }catch{return conflict()}
   }
+  if(pathname==='/refresh-name'){
+   const record=this.kv.get('credentials');
+   if(!record||this.verifying||this.read().active)return conflict();
+   this.verifying=true;
+   try{
+    const info=await verifyLogin(await unlock(record,user.i?{CONTROL_KEY:user.key}:this.env));
+    if(!this.user(req)||this.kv.get('credentials')?.revision!==record.revision)return denied();
+    if(info.displayName)record.displayName=info.displayName;
+    record.nameStatus=info.nameStatus;
+    record.verified=true;
+    this.kv.put('credentials',record);
+   }catch(err){
+    return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
+   }finally{this.verifying=false}
+  }
   if(pathname==='/profile')return profile(p.get('cid'));
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});
@@ -233,7 +253,7 @@ export class Watch{
     try{
      try{record=await seal(req,user.key)}
      catch{return new Response(null,{status:400})}
-     record.displayName=await verifyLogin(await unlock(record,{CONTROL_KEY:user.key}));
+     Object.assign(record,await verifyLogin(await unlock(record,{CONTROL_KEY:user.key})));
      record.verified=true;record.revision=crypto.randomUUID();
     }catch(err){
      return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
@@ -253,16 +273,17 @@ export class Watch{
   }else if(pathname==='/stop'&&s.active&&!s.sent){
    s.active=false;delete s.pending;s.message='停止中';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
   }
-  let at;
+  let at,empty;
   if(pathname==='/status'&&s.active&&!s.pending&&!s.sent){
-   try{at=(await this.schedule('status',s)).at}catch{}
+   try{({at,empty}=await this.schedule('status',s))}catch{}
   }
   if(!this.user(req))return denied();
   const view=this.read();
   delete view.pending;
   if(view.active&&view.id===s.id&&at&&view.message==='監視中')
-   view.message+=' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
-  return Response.json({...view,revision:this.kv.get('credentials')?.revision,verified:!!this.kv.get('credentials')?.verified,login:this.hasLogin(),slot:user.i,
+   view.message+=(empty?' ・ 在庫なし':'')+' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
+  const saved=this.kv.get('credentials');
+  return Response.json({...view,displayName:saved?.displayName||null,nameStatus:saved?.nameStatus,revision:saved?.revision,verified:!!saved?.verified,login:this.hasLogin(),slot:user.i,
    notify:!!(this.hasLogin()&&configured(this.env))});
  }
  hasLogin(){
@@ -294,7 +315,13 @@ export class Watch{
    }
    const stock=s.pending;
    delete s.pending;
-   if(stock.error)throw Error(stock.error);
+   if(stock.error){
+    const reason=stock.error==='structure'?'投稿一覧の形式を確認できません':
+     /^http-\d{3}$/.test(stock.error)?'一覧取得 HTTP '+stock.error.slice(5):
+     stock.error==='rate-limit'?'アクセス制限（429）':'公開ページの通信エラー';
+    s.message='在庫確認で停止 ・ '+reason;
+    s.active=false;this.save(s);await this.cleanup(s);return;
+   }
    const urls=stock.urls||[stock.url].filter(Boolean);
    s.url=urls.find(url=>!s.holds.some(h=>h.post===url.split('/').pop()))||'';
    if(!current())return;

@@ -35,7 +35,7 @@ export class Scheduler {
    }
   }
   const joined=jobs[user]?.id===id;
-  return Response.json({joined,at:joined?this.last.get(creator):null});
+  return Response.json({joined,...(joined?this.last.get(creator):{})});
  }
  async dispatch(user,job,stock){
   if(this.jobs()[user]?.id!==job.id)return;
@@ -59,8 +59,8 @@ export class Scheduler {
     let stock;
     try{
      stock={urls:await this.scan(cid)};
-     this.last.set(cid,Date.now());
-    }catch(e){stock={error:e.message==='rate-limit'?'rate-limit':'scan'}}
+     this.last.set(cid,{at:Date.now(),empty:stock.urls.length===0});
+    }catch(e){stock={error:/^(?:rate-limit|structure|http-\d{3})$/.test(e.message)?e.message:'scan'}}
     await Promise.allSettled(entries.map(async ([user,job])=>{
      if(stock.error||eligible(stock.urls,job.excluded,Date.now()).length)
       await this.dispatch(user,job,stock);
