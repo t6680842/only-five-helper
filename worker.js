@@ -1,4 +1,4 @@
-import {createHash,timingSafeEqual} from 'node:crypto';
+import {createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {seal,unlock} from './credentials.js';
 import {checkout} from './checkout.js';
@@ -21,6 +21,10 @@ function authorized(req,env){
   return expected.length===input.length&&timingSafeEqual(expected,input);
  });
 }
+const managedId=(env,i)=>env.WATCH.idFromName('managed-guest:'+i);
+const digest=key=>createHash('sha256').update(key).digest('hex');
+const denied=()=>new Response(null,{status:403});
+const conflict=()=>new Response(null,{status:409});
 export default {
  async fetch(req,env){
   const url=new URL(req.url), origin=req.headers.get('Origin');
@@ -28,9 +32,14 @@ export default {
   const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST','Cache-Control':'no-store','Vary':'Origin'};
   if(req.method==='OPTIONS')return new Response(null,{headers});
   const user=authorized(req,env);
-  if(!user||req.method!=='POST'||!['/start','/stop','/credentials','/forget','/status'].includes(url.pathname))
+  const admin=url.pathname==='/members'&&user?.i===0;
+  const guest=/^Bearer OFH([1-4])-[a-f0-9]{64}$/.exec(req.headers.get('Authorization')||'');
+  const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
+  const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
+  const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
-  const r=await env.WATCH.get(user.id).fetch(req);
+  const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
  }
 };
@@ -55,7 +64,54 @@ async function scan(cid){
 }
 export class Watch{
  constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
- user(){return users(this.env).find(u=>u.id.toString()===this.id)}
+ managedSlot(){
+  return [1,2,3,4].find(i=>managedId(this.env,i).toString()===this.id);
+ }
+ user(req){
+  const fixed=users(this.env).find(u=>u.id.toString()===this.id);
+  if(fixed)return fixed;
+  const member=this.kv.get('member');
+  if(!member?.enabled||!this.env.CONTROL_KEY)return;
+  const i=member.slot;
+  if(this.env['FRIEND_KEY_'+i]||managedId(this.env,i).toString()!==this.id)return;
+  if(req){
+   const auth=req.headers.get('Authorization')||'';
+   if(!auth.startsWith('Bearer ')||!timingSafeEqual(Buffer.from(digest(auth.slice(7))),Buffer.from(member.hash)))return;
+  }
+  return {i,key:createHmac('sha256',this.env.CONTROL_KEY).update('member:'+member.hash).digest('hex')};
+ }
+ async members(req,p){
+  if(authorized(req,this.env)?.i!==0)return denied();
+  const slot=this.managedSlot();
+  if(!slot)return denied();
+  const op=p.get('op')||'list';
+  let member=this.kv.get('member'),issued;
+  const legacy=!!this.env['FRIEND_KEY_'+slot];
+  if(legacy&&!member)return op==='list'?Response.json({slot,state:'legacy'}):conflict();
+  if(op==='issue'){
+   if(member)return conflict();
+   issued='OFH'+slot+'-'+Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
+   member={slot,hash:digest(issued),enabled:true,version:crypto.randomUUID()};
+   this.kv.put('member',member);
+  }else if(op!=='list'){
+   if(!member||member.version!==p.get('version'))return conflict();
+   if(!['disable','enable','delete'].includes(op)||legacy&&op==='enable')return conflict();
+   const s=this.read();
+   if(op==='delete'){
+    if(s.active&&s.sent)return conflict();
+    this.kv.delete('member');this.kv.delete('credentials');this.kv.delete('job');
+    member=null;
+    await this.store.deleteAlarm();
+   }else{
+    member.enabled=op==='enable';member.version=crypto.randomUUID();
+    this.kv.put('member',member);
+    if(!member.enabled&&s.active&&!s.sent){
+     s.active=false;s.message='キー無効のため監視停止';this.save(s);await this.cleanup(s);
+    }
+   }
+  }
+  return Response.json({slot,state:!member?'empty':legacy?'conflict':member.enabled?'enabled':'disabled',version:member?.version,issued});
+ }
  // Only public inventory enters this per-creator object. Never forward a user's request.
  async inventory(cid){
   if(!/^[1-9]\d{0,9}$/.test(cid)||this.env.WATCH.idFromName('inventory:'+cid).toString()!==this.id)
@@ -95,7 +151,8 @@ export class Watch{
  async fetch(req){
   const {pathname,searchParams:p}=new URL(req.url);
   if(pathname==='/inventory')return this.inventory(p.get('cid'));
-  const user=this.user();
+  if(pathname==='/members')return this.members(req,p);
+  const user=this.user(req);
   if(!user)return new Response(null,{status:403});
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});
@@ -105,6 +162,7 @@ export class Watch{
     catch{return new Response(null,{status:400})}
    }
    if(this.read().active)return new Response(null,{status:409});
+   if(!this.user(req))return denied();
    this.kv.put('credentials',record||false);
   }
   let s=this.read();
@@ -117,6 +175,7 @@ export class Watch{
   }else if(pathname==='/stop'&&s.active&&!s.sent){
    s.active=false;s.message='停止中';this.save(s);await this.cleanup(s);
   }
+  if(!this.user(req))return denied();
   return Response.json({...this.read(),login:this.hasLogin(),slot:user.i,
    notify:!!(this.hasLogin()&&configured(this.env))});
  }

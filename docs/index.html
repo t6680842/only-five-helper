@@ -1,13 +1,23 @@
 <!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>ONLY-FIVE-HELPER</title>
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}section:first-of-type{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
-button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#only{width:20px;height:20px;vertical-align:middle;margin:8px 6px 8px 0;accent-color:#087462}#mode{font-size:15px}</style>
+button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#only{width:20px;height:20px;vertical-align:middle;margin:8px 6px 8px 0;accent-color:#087462}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}</style>
 <h1>ONLY-FIVE-HELPER</h1>
 <section><small>監視状況</small><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a><div id=available></div></section>
-<section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><button id=connect>ログイン</button></section>
+<section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><label><input id=remember type=checkbox checked>このブラウザで次回から自動ログイン</label><p id=rememberNote>操作キーを保存します。共用端末ではチェックを外してください。</p><button id=connect>ログイン</button></section>
 <div id=privateArea hidden>
 <section id=holds hidden></section>
 <p id=identity></p>
+<p role=status id=storageMsg></p>
+<details id=admin hidden><summary>利用者管理（オーナー専用）</summary>
+<p>利用者ごとに別のキーを発行してください。キーは発行時に一度だけ表示します。</p>
+<div id=issued hidden>
+<label><span id=issuedFor></span><input readonly id=newKey autocomplete=off></label>
+<button id=copyKey>キーをコピー</button><button id=doneKey>表示を閉じる</button>
+</div>
+<p role=status id=adminMsg></p><div id=members></div>
+<button id=reloadUsers>一覧を更新</button>
+</details>
 <details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
 <p>運営者のCloudflareにログイン情報を暗号化して保存します。運営者はサーバーとキーを管理します。信頼できる場合のみ登録してください。変更時は両方を入力してください。メール通知が有効な場合、運営者のGoogleアカウントを通じて送信され、送信済みメールにも宛先と決済URLが残る場合があります。決済URLはログインに使用したメールアドレスに届きます。</p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
@@ -80,6 +90,13 @@ if(editing){
 else $('notice').textContent='';
 $('token').value='';
 if(!Number.isInteger(s.slot)){logout();$('msg').textContent='Worker更新待ち。しばらくして再接続してください';return}
+if(!$('settings').hidden){
+ $('admin').hidden=s.slot!==0;
+ try{
+  if($('remember').checked)localStorage.setItem(storageName,key);
+  else localStorage.removeItem(storageName);
+ }catch{$('storageMsg').textContent='このブラウザでは操作キーを保存できません。'}
+}
 $('settings').hidden=true;$('privateArea').hidden=false;
 $('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ '+(s.notify?'決済URL通知先はログインメール':'決済メール未設定');
 $('msg').textContent=(s.creator?'ID '+s.creator+' ｜ ':'')+s.message;
@@ -103,14 +120,17 @@ if(e.message==='403'){logout();$('msg').textContent='操作キーを確認して
 if(editing){$('start').disabled=false;$('notice').textContent='更新を確認できません。入力と監視状況を確認してください。';$('save').disabled=$('forget').disabled=false;return}
 $('msg').textContent=e.message==='409'?'監視中、または旧設定の確保期限内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
 }
-function logout(){
+function logout(remove=true){
+ if(remove){try{localStorage.removeItem(storageName)}catch{}}
+ ++generation;clearIssued();$('admin').open=false;$('admin').hidden=true;
+ $('members').replaceChildren();$('adminMsg').textContent=$('storageMsg').textContent='';
  ++serial;clearTimeout(timer);key=api=null;wipe();
  $('token').value=$('cid').value=$('notice').textContent=$('identity').textContent='';
  historyList([]);$('available').replaceChildren();$('only').checked=false;$('link').hidden=true;$('link').removeAttribute('href');
  $('account').open=false;$('privateArea').hidden=true;$('settings').hidden=false;$('msg').textContent='未接続';
 }
-$('logout').onclick=logout;
-window.addEventListener('pagehide',logout);
+$('logout').onclick=()=>logout();
+window.addEventListener('pagehide',()=>logout(false));
 $('connect').onclick=()=>{
  clearTimeout(timer);wipe();$('account').hidden=true;
  api=location.hostname.endsWith('.workers.dev')?location.origin:'https://only-five-helper.t6680842.workers.dev';key=$('token').value.trim();run('status')
@@ -122,4 +142,79 @@ $('save').onclick=()=>{
 };
 $('forget').onclick=()=>{if(confirm('自動確保用のログイン情報を削除しますか？'))run('forget')};
 for(const a of ['start','stop'])$(a).onclick=()=>run(a);
+const storageName='only-five-helper:access:v1';
+let generation=0;
+function savedKey(){
+ try{return localStorage.getItem(storageName)}catch{return null}
+}
+function clearIssued(){
+ $('newKey').value='';$('issued').hidden=true;$('copyKey').textContent='キーをコピー';
+}
+function renderMember(m){
+ const row=document.createElement('div');
+ const label=document.createElement('strong');
+ label.textContent='利用者 '+m.slot+' ・ '+({empty:'未発行',enabled:'有効',disabled:'無効',legacy:'Cloudflareで管理中',conflict:'Cloudflareのキーと重複'})[m.state];
+ row.append(label);
+ const add=(op,text)=>{
+  const b=document.createElement('button');b.textContent=text;
+  b.onclick=()=>manage(op,m);row.append(b);
+ };
+ if(m.state==='empty')add('issue','新しいキーを発行');
+ else if(m.state!=='legacy'){
+  if(m.state==='enabled')add('disable','無効化');
+  if(m.state==='disabled')add('enable','再有効化');
+  add('delete','削除');
+ }
+ return row;
+}
+async function manage(op='list',m){
+ if(!key||$('admin').hidden)return;
+ if(op==='delete'&&!confirm('利用者 '+m.slot+' のキー、保存したログイン情報、確保履歴を削除しますか？ 確保済みの購入権は取り消されません。'))return;
+ if(op==='disable'&&!confirm('利用者 '+m.slot+' のキーを無効化し、監視を停止しますか？ 送信済みの確保は取り消せません。'))return;
+ const n=++generation;
+ $('adminMsg').textContent='処理中…';
+ $('reloadUsers').disabled=true;
+ $('members').querySelectorAll('button').forEach(b=>b.disabled=true);
+ const request=async(slot,action='list',version='')=>{
+  const r=await fetch(api+'/members?'+new URLSearchParams({slot,op:action,version}),{method:'POST',headers:{Authorization:'Bearer '+key},cache:'no-store',redirect:'error'});
+  if(!r.ok)throw Error(r.status);
+  return r.json();
+ };
+ try{
+  if(m){
+   const updated=await request(m.slot,op,m.version);
+   if(n!==generation)return;
+   if(updated.issued){
+    $('issuedFor').textContent='利用者 '+m.slot+' の操作キー';
+    $('newKey').value=updated.issued;$('issued').hidden=false;
+    $('issued').scrollIntoView({block:'nearest'});
+   }
+  }
+  const slots=await Promise.all([1,2,3,4].map(i=>request(i)));
+  if(n!==generation)return;
+  $('members').replaceChildren(...slots.map(renderMember));
+  $('adminMsg').textContent='';
+ }catch(e){
+  if(n!==generation)return;
+  $('members').replaceChildren();
+  $('adminMsg').textContent=e.message==='409'?'状態が変わったか確保処理中です。一覧を更新してください。':'通信を確認して一覧を更新してください。';
+ }finally{
+  if(n===generation)$('reloadUsers').disabled=false;
+ }
+}
+$('admin').ontoggle=()=>{if($('admin').open)manage()};
+$('reloadUsers').onclick=()=>manage();
+$('copyKey').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('newKey').value);$('copyKey').textContent='コピーしました'}
+ catch{$('newKey').select();$('copyKey').textContent='選択したキーを手動でコピーしてください'}
+};
+$('doneKey').onclick=clearIssued;
+function restore(){
+ const saved=savedKey();
+ if(saved&&!key){$('remember').checked=true;$('token').value=saved;$('connect').click()}
+}
+window.addEventListener('pageshow',restore);
+window.addEventListener('storage',e=>{
+ if((e.key===storageName||e.key===null)&&key&&savedKey()!==key)logout(false);
+});
 </script></html>
