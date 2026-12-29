@@ -5,7 +5,7 @@ cat mock.txt >> mock.js
 sed 's/await fetch(/await fake(/g' checkout.js > testcheckout.js
 cat mock.txt >> testcheckout.js
 sed 's/worker.js/mock.js/' wrangler.jsonc > mock.jsonc
-node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var OF_LOGIN:test --var OF_PASSWORD:test --var RESEND_KEY:test --var MAIL_FROM:test --var MAIL_TO:test >/tmp/loghttp 2>&1 &
+node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var RESEND_KEY:test --var MAIL_FROM:test --var MAIL_TO:test >/tmp/loghttp 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 5
@@ -13,8 +13,19 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 const call=(path,k='z'.repeat(40))=>fetch('http://localhost:8791/'+path,{method:'POST',headers:{Authorization:'Bearer '+k}});
 assert.equal((await call('start?cid=105','wrong')).status,403);
+const save=()=>fetch('http://localhost:8791/credentials',{method:'POST',headers:{Authorization:'Bearer '+'z'.repeat(40),'Content-Type':'application/json'},body:JSON.stringify({email:'example@example.com',password:'testpassword'})});
+assert.equal((await call('start?cid=105&auto=true')).status,400);
+const saved=await save();assert.equal(saved.status,200);
+const status=await saved.text();assert(!status.includes('example@')&&!status.includes('testpassword'));
+assert.equal(JSON.parse(status).login,'saved');
+assert.equal((await call('forget')).status,200);
+assert.equal((await (await call('status')).json()).login,null);
+assert.equal((await save()).status,200);
 assert.equal((await call('start?cid=105&auto=true')).status,200);
-await new Promise(r=>setTimeout(r,2400));
+assert.equal((await save()).status,409);
+await new Promise(r=>setTimeout(r,1800));
+assert.match((await (await call('status')).json()).message,/監視中/);
+await new Promise(r=>setTimeout(r,3200));
 const s=await(await call('status')).json();console.log(s.message);
 assert.equal(s.url,'https://checkout.stripe.com/g/pay/cs_test_dummy#keep');
 assert(s.message.includes('メール受付済み'));

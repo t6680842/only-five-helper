@@ -1,10 +1,11 @@
+import {seal,unlock} from './credentials.js';
 import {checkout} from './checkout.js';
 const site='https://only-five.jp';
 export default {
  async fetch(req,env){
   const url=new URL(req.url), origin=req.headers.get('Origin');
   if(origin && origin!==url.origin && origin!==env.PAGES_ORIGIN)return new Response(null,{status:403});
-  const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization','Access-Control-Allow-Methods':'POST','Cache-Control':'no-store','Vary':'Origin'};
+  const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST','Cache-Control':'no-store','Vary':'Origin'};
   if(req.method==='OPTIONS')return new Response(null,{headers});
   if(req.method!=='POST'||!(env.CONTROL_KEY?.length>=32)||req.headers.get('Authorization')!=='Bearer '+env.CONTROL_KEY)return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(env.WATCH.idFromName('owner')).fetch(req);
@@ -13,6 +14,7 @@ export default {
 };
 async function scan(cid){
  const response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+ if(response.status===429)throw Error('rate-limit');
  if(!response.ok)throw Error();
  let anchor='',text='',seen=0,found='',bad=false;
  const reader=new HTMLRewriter().on('a[href]',{element(e){
@@ -41,18 +43,32 @@ export class Watch{
  save(s){this.kv.put('job',s)}
  async fetch(req){
   const {pathname,searchParams:p}=new URL(req.url);
+  if(pathname==='/credentials'||pathname==='/forget'){
+   if(this.read().active)return new Response(null,{status:409});
+   let record;
+   if(pathname==='/credentials'){
+    try{record=await seal(req,this.env.CONTROL_KEY)}
+    catch{return new Response(null,{status:400})}
+   }
+   if(this.read().active)return new Response(null,{status:409});
+   this.kv.put('credentials',record||false);
+  }
   let s=this.read();
   if(pathname==='/start'){
    if(s.active||s.until>Date.now())return new Response(null,{status:409});
    const creator=p.get('cid'),auto=p.get('auto')==='true',e=this.env;
-   if(!/^[0-9]{1,10}$/.test(creator||'')||auto&&(!e.OF_LOGIN||!e.OF_PASSWORD))return new Response(null,{status:400});
+   if(!/^[0-9]{1,10}$/.test(creator||'')||auto&&!this.hasLogin())return new Response(null,{status:400});
    s={id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視開始'};
    this.save(s);await this.store.setAlarm(Date.now()+500);
   }else if(pathname==='/stop'&&s.active){
-   if(s.sent)return Response.json(s);
+   if(s.sent)return Response.json({...s,login:this.hasLogin()});
    s.active=false;s.message='停止中';this.save(s);await this.store.deleteAlarm();
   }
-  return Response.json(this.read());
+  return Response.json({...this.read(),login:this.hasLogin()});
+ }
+ hasLogin(){
+  const saved=this.kv.get('credentials');
+  return saved===undefined ? (this.env.OF_LOGIN&&this.env.OF_PASSWORD?'legacy':null) : (saved?'saved':null);
  }
  async alarm(){
   const s=this.read(),e=this.env;
@@ -65,12 +81,15 @@ export class Watch{
    if(!current())return;
    if(!s.url){
     s.message='監視中 ・ '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
-    this.save(s);await this.store.setAlarm(Date.now()+30000);return;
+    this.save(s);await this.store.setAlarm(Date.now()+3000);return;
    }
    s.message='在庫あり';
    if(s.auto){
     s.message='在庫あり ・ ログイン中';this.save(s);
-    const payment=await checkout(e,s.url,async()=>{
+    step='ログイン情報の復号（操作キー変更後は再登録してください）';
+    const account=await unlock(this.kv.get('credentials'),e);
+    if(!current())return;
+    const payment=await checkout(account,s.url,async()=>{
      if(!current())return false;
      s.sent=true;s.until=Date.now()+45*60000;s.url='';s.message='確保処理を開始。停止不可';
      this.save(s);await this.store.setAlarm(s.until);await this.store.sync();return true;
@@ -78,8 +97,8 @@ export class Watch{
     if(!payment)return;
     s.url=payment;s.message='決済URL取得。支払いは未完了です。期限は公式画面で確認してください';
    }
-  }catch{
-   s.message=step+'で停止。'+(s.sent?'確保済みの可能性あり。公式履歴を確認':'設定・ログイン・通信を確認');
+  }catch(error){
+   s.message=error.message==='rate-limit'?'アクセス制限（429）のため監視停止':step+'で停止。'+(s.sent?'確保済みの可能性あり。公式履歴を確認':'設定・ログイン・通信を確認');
   }
   if(!current())return;
   s.active=false;this.save(s);

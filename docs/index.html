@@ -1,27 +1,53 @@
 <!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>残数ウォッチ</title>
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}section:first-of-type{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
-</style>
+button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}</style>
 <small>ONLY-FIVE　/　非公式</small><h1>残数ウォッチ</h1>
 <section><small>監視状況</small><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a></section>
-<details open id=settings><summary>接続設定</summary><label>自分のWorkerのHTTPSアドレス<input id=host type=url placeholder=https://…></label><label>操作キー<input type=password id=token autocomplete=off></label><button id=connect>接続する</button></details>
+<details open id=settings><summary>接続設定</summary><label>自分のWorkerのHTTPSアドレス<input id=host type=url readonly value="https://only-five-helper.t6680842.workers.dev"></label><label>操作キー<input type=password id=token autocomplete=off></label><button id=connect>接続する</button></details>
+<details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
+<p>自動確保用のログイン情報をWorkerに暗号化して保存します。変更時は両方を入力してください。</p>
+<label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
+<label>パスワード<input id=password type=password autocomplete=off maxlength=1024 required></label>
+<button id=save>保存する</button><button id=forget>保存情報を削除</button>
+<p role=status id=notice></p></details>
 <section><label>クリエイターID<input id=cid inputmode=numeric placeholder="数字を入力"></label>
 <label><input type=checkbox style="width:auto" id=auto> 1件確保して決済URLを取得</label>
-<p>30秒ごとに確認し、最初の在庫検出で終了します。支払いは手動です。</p>
+<p>確認のたびに3秒待ち、最初の在庫検出で終了します。支払いは手動です。</p>
 <button id=start>監視開始</button><button id=stop>停止を依頼</button></section>
 <p>停止前に送信済みの確保は取り消せません。通信が切れてもクラウド側の監視は続きます。</p>
 <script>
 const $=id=>document.getElementById(id);
 let api,key,timer;
 if(location.hostname.endsWith('.workers.dev')){$('host').value=location.origin;$('host').parentElement.hidden=true}
-async function run(action){
+let serial=0;
+function wipe(){$('password').value='';$('email').value=''}
+window.addEventListener('pagehide',wipe);
+async function run(action,body){
+let id;
+const editing=action==='credentials'||action==='forget';
 if(!api)return $('msg').textContent='接続設定を確認してください';
 const cid=$('cid').value.trim(),auto=$('auto').checked;
 if(action==='start'&&(!/^\d{1,10}$/.test(cid)||auto&&!confirm('ID '+cid+' の最初の在庫を価格にかかわらず1回確保しますか？')))return;
+clearTimeout(timer);id=++serial;
 try{
-const r=await fetch(api+'/'+action+'?cid='+encodeURIComponent(cid)+'&auto='+auto,{method:'POST',headers:{Authorization:'Bearer '+key},redirect:'error',cache:'no-store'});
+if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent='処理中…'}
+const r=await fetch(api+'/'+action+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto='+auto:''),{method:'POST',body,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
 if(!r.ok)throw Error(r.status);
 const s=await r.json();
+if(id!==serial)return;
+$('account').hidden=!('login' in s);
+$('registered').textContent=s.login==='legacy'?'Cloudflare設定':s.login?'登録済み':'未登録';
+$('save').disabled=!!s.active;
+$('forget').disabled=s.active||!s.login;
+$('auto').disabled=!s.login;
+if(!s.login)$('auto').checked=false;
+if(editing){
+ wipe();
+ $('notice').textContent=action==='forget'?'削除しました。':'保存しました。ログインは自動確保時に行います。';
+}else if(s.active)$('notice').textContent='監視中は変更できません。';
+else $('notice').textContent='';
+$('token').value='';
 $('settings').open=false;
 $('msg').textContent=(s.creator?'ID '+s.creator+' ｜ ':'')+s.message;
 $('start').disabled=s.active||s.until>Date.now();
@@ -29,10 +55,22 @@ if(s.until)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until)
 $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
 $('link').hidden=!/^https:\/\/(?:only-five\.jp|checkout\.stripe\.com)\//.test(s.url);
 $('link').href=$('link').hidden?'':s.url;
-clearTimeout(timer);if(s.active)timer=setTimeout(()=>run('status'),5000);
+clearTimeout(timer);if(s.active)timer=setTimeout(()=>run('status'),3000);
 else if(s.until)timer=setTimeout(()=>{$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,s.until-Date.now()+500))
-}catch(e){$('msg').textContent=e.message==='409'?'監視中または確保開始後45分以内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
+}catch(e){
+if(id!==serial)return;
+if(editing){$('start').disabled=false;$('notice').textContent='更新を確認できません。入力と監視状況を確認してください。';$('save').disabled=$('forget').disabled=false;return}
+$('msg').textContent=e.message==='409'?'監視中または確保開始後45分以内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
 }
-$('connect').onclick=()=>{const url=$('host').value.trim();if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/?$/i.test(url))return $('msg').textContent='HTTPSアドレスを確認してください';api=new URL(url).origin;key=$('token').value;run('status')};
+$('connect').onclick=()=>{
+ clearTimeout(timer);wipe();$('account').hidden=true;
+ api=location.hostname.endsWith('.workers.dev')?location.origin:'https://only-five-helper.t6680842.workers.dev';key=$('token').value||key;run('status')
+};
+$('save').onclick=()=>{
+ if(!$('email').reportValidity()||!$('password').reportValidity())return;
+ const body=JSON.stringify({email:$('email').value.trim(),password:$('password').value});
+ $('password').value='';run('credentials',body)
+};
+$('forget').onclick=()=>{if(confirm('自動確保用のログイン情報を削除しますか？'))run('forget')};
 for(const a of ['start','stop'])$(a).onclick=()=>run(a);
 </script></html>
