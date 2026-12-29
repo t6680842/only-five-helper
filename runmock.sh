@@ -5,7 +5,7 @@ cat mock.txt >> mock.js
 sed 's/await fetch(/await fake(/g' checkout.js > testcheckout.js
 cat mock.txt >> testcheckout.js
 sed 's/worker.js/mock.js/' wrangler.jsonc > mock.jsonc
-node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var RESEND_KEY:test --var MAIL_FROM:test --var MAIL_TO:test >/tmp/loghttp 2>&1 &
+node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var FRIEND_KEY_1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --var FRIEND_KEY_2:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --var RESEND_KEY:test --var MAIL_FROM:test --var MAIL_TO:test >/tmp/loghttp 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 5
@@ -23,11 +23,26 @@ assert.equal((await (await call('status')).json()).login,null);
 assert.equal((await save()).status,200);
 assert.equal((await call('start?cid=105&auto=true')).status,200);
 assert.equal((await save()).status,409);
+const a='a'.repeat(40),b='b'.repeat(40);
+const statusOf=async k=>(await call('status',k)).json();
+assert.equal((await statusOf(a)).slot,1);
+assert.equal((await statusOf(a)).login,null);
+assert.equal((await call('start?cid=105&auto=true',a)).status,400);
+assert.equal((await call('inventory?cid=105',a)).status,403);
+assert.equal((await call('start?cid=105',a)).status,200);
+assert.equal((await call('start?cid=105',b)).status,200);
+await call('stop',b);
+assert(!(await statusOf(b)).active);
+assert((await statusOf(a)).active);
 await new Promise(r=>setTimeout(r,1800));
+assert.match((await statusOf(a)).message,/監視中/);
 assert.match((await (await call('status')).json()).message,/監視中/);
 await new Promise(r=>setTimeout(r,3200));
 const s=await(await call('status')).json();console.log(s.message);
 assert.equal(s.url,'https://checkout.stripe.com/g/pay/cs_test_dummy#keep');
+assert.equal((await statusOf(a)).url,'https://only-five.jp/posts/1');
+assert.equal((await statusOf(a)).notify,false);
+assert.equal((await statusOf(b)).url,'');
 assert(s.message.includes('メール受付済み'));
 assert.equal((await call('start?cid=105&auto=true')).status,409);
 JS

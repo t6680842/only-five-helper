@@ -1,14 +1,36 @@
+import {createHash,timingSafeEqual} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 import {seal,unlock} from './credentials.js';
 import {checkout} from './checkout.js';
 const site='https://only-five.jp';
+// A replacement guest key must never inherit the previous user's data.
+function users(env){
+ const slots=[0,1,2,3,4].map(i=>({
+  i,key:i?env['FRIEND_KEY_'+i]:env.CONTROL_KEY,
+  mail:i?env['MAIL_TO_'+i]:env.MAIL_TO
+ }));
+ return slots.filter(({key})=>typeof key==='string'&&key.length>=32&&
+  slots.filter(x=>x.key===key).length===1).map(({key,i,mail})=>({
+   key,i,mail,id:env.WATCH.idFromName(i?'guest:'+i+':'+createHash('sha256').update(key).digest('hex'):'owner')
+  }));
+}
+function authorized(req,env){
+ const input=Buffer.from(req.headers.get('Authorization')||'');
+ return users(env).find(({key})=>{
+  const expected=Buffer.from('Bearer '+key);
+  return expected.length===input.length&&timingSafeEqual(expected,input);
+ });
+}
 export default {
  async fetch(req,env){
   const url=new URL(req.url), origin=req.headers.get('Origin');
-  if(origin && origin!==url.origin && origin!==env.PAGES_ORIGIN)return new Response(null,{status:403});
+  if(origin && origin!==url.origin && origin!==(env.PAGES_ORIGIN||'https://t6680842.github.io'))return new Response(null,{status:403});
   const headers={'Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST','Cache-Control':'no-store','Vary':'Origin'};
   if(req.method==='OPTIONS')return new Response(null,{headers});
-  if(req.method!=='POST'||!(env.CONTROL_KEY?.length>=32)||req.headers.get('Authorization')!=='Bearer '+env.CONTROL_KEY)return new Response(null,{headers,status:403});
-  const r=await env.WATCH.get(env.WATCH.idFromName('owner')).fetch(req);
+  const user=authorized(req,env);
+  if(!user||req.method!=='POST'||!['/start','/stop','/credentials','/forget','/status'].includes(url.pathname))
+   return new Response(null,{headers,status:403});
+  const r=await env.WATCH.get(user.id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
  }
 };
@@ -32,7 +54,19 @@ async function scan(cid){
  await reader.transform(response).text();if(!seen||bad)throw Error();return found;
 }
 export class Watch{
- constructor(ctx,env){this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
+ constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
+ user(){return users(this.env).find(u=>u.id.toString()===this.id)}
+ // Only public inventory enters this per-creator object. Never forward a user's request.
+ async inventory(cid){
+  if(!/^[1-9]\d{0,9}$/.test(cid)||this.env.WATCH.idFromName('inventory:'+cid).toString()!==this.id)
+   return new Response(null,{status:403});
+  if(!this.pending&&(!this.snapshot||Date.now()-this.snapshot.at>=3000)){
+   this.pending=scan(cid).then(url=>({url}),err=>({error:err.message==='rate-limit'?'rate-limit':'scan'}))
+    .then(data=>this.snapshot={...data,at:Date.now()}).finally(()=>{this.pending=null});
+  }
+  if(this.pending)await this.pending;
+  return Response.json(this.snapshot);
+ }
  read(){
   const s=this.kv.get('job')||{active:false,message:'停止中',url:''};
   if(s.until&&s.until<=Date.now()){
@@ -43,11 +77,14 @@ export class Watch{
  save(s){this.kv.put('job',s)}
  async fetch(req){
   const {pathname,searchParams:p}=new URL(req.url);
+  if(pathname==='/inventory')return this.inventory(p.get('cid'));
+  const user=this.user();
+  if(!user)return new Response(null,{status:403});
   if(pathname==='/credentials'||pathname==='/forget'){
    if(this.read().active)return new Response(null,{status:409});
    let record;
    if(pathname==='/credentials'){
-    try{record=await seal(req,this.env.CONTROL_KEY)}
+    try{record=await seal(req,user.key)}
     catch{return new Response(null,{status:400})}
    }
    if(this.read().active)return new Response(null,{status:409});
@@ -56,7 +93,7 @@ export class Watch{
   let s=this.read();
   if(pathname==='/start'){
    if(s.active||s.until>Date.now())return new Response(null,{status:409});
-   const creator=p.get('cid'),auto=p.get('auto')==='true',e=this.env;
+   const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
    if(!/^[0-9]{1,10}$/.test(creator||'')||auto&&!this.hasLogin())return new Response(null,{status:400});
    s={id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視開始'};
    this.save(s);await this.store.setAlarm(Date.now()+500);
@@ -64,30 +101,38 @@ export class Watch{
    if(s.sent)return Response.json({...s,login:this.hasLogin()});
    s.active=false;s.message='停止中';this.save(s);await this.store.deleteAlarm();
   }
-  return Response.json({...this.read(),login:this.hasLogin()});
+  return Response.json({...this.read(),login:this.hasLogin(),slot:user.i,
+   notify:!!(user.mail&&this.env.RESEND_KEY&&this.env.MAIL_FROM)});
  }
  hasLogin(){
   const saved=this.kv.get('credentials');
-  return saved===undefined ? (this.env.OF_LOGIN&&this.env.OF_PASSWORD?'legacy':null) : (saved?'saved':null);
+  return saved===undefined && this.user()?.i===0 ? (this.env.OF_LOGIN&&this.env.OF_PASSWORD?'legacy':null) : (saved?'saved':null);
  }
  async alarm(){
   const s=this.read(),e=this.env;
   if(!s.active)return;
+  const user=this.user();
+  if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return}
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
   let step='在庫確認';
   try{
    if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.store.setAlarm(s.until);return}
-   s.url=await scan(s.creator);
+   const inv=e.WATCH.get(e.WATCH.idFromName('inventory:'+s.creator));
+   const stock=await (await inv.fetch('https://internal/inventory?cid='+s.creator)).json();
+   if(stock.error)throw Error(stock.error);
+   s.url=stock.url;
    if(!current())return;
    if(!s.url){
     s.message='監視中 ・ '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
-    this.save(s);await this.store.setAlarm(Date.now()+3000);return;
+    this.save(s);await this.store.setAlarm(Math.max(Date.now()+100,stock.at+3000));return;
    }
    s.message='在庫あり';
    if(s.auto){
     s.message='在庫あり ・ ログイン中';this.save(s);
     step='ログイン情報の復号（操作キー変更後は再登録してください）';
-    const account=await unlock(this.kv.get('credentials'),e);
+    const record=this.kv.get('credentials');
+    if(user.i&&!record)throw Error();
+    const account=await unlock(record,user.i?{CONTROL_KEY:user.key}:e);
     if(!current())return;
     const payment=await checkout(account,s.url,async()=>{
      if(!current())return false;
@@ -102,9 +147,9 @@ export class Watch{
   }
   if(!current())return;
   s.active=false;this.save(s);
-  if(e.RESEND_KEY&&e.MAIL_FROM&&e.MAIL_TO){
+  if(e.RESEND_KEY&&e.MAIL_FROM&&user.mail){
    try{
-    const r=await fetch('https://api.resend.com/emails',{redirect:'error',signal:AbortSignal.timeout(8000),method:'POST',headers:{Authorization:'Bearer '+e.RESEND_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:e.MAIL_FROM,to:[e.MAIL_TO],subject:'ONLY-FIVE 監視終了',text:s.message+'\n'+s.url})});
+    const r=await fetch('https://api.resend.com/emails',{redirect:'error',signal:AbortSignal.timeout(8000),method:'POST',headers:{Authorization:'Bearer '+e.RESEND_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:e.MAIL_FROM,to:[user.mail],subject:'ONLY-FIVE 監視終了',text:s.message+'\n'+s.url})});
     if(!r.ok)throw Error();
     s.message+=' ・ メール受付済み';
    }catch{s.message+=' ・ メール送信失敗'}
