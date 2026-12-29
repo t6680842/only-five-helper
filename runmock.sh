@@ -1,11 +1,14 @@
 set -eu
+node gas.test.mjs
 export HOME=/tmp WRANGLER_SEND_METRICS=false
-sed "s@./checkout.js@./testcheckout.js@;s/await fetch(/await fake(/g" worker.js > mock.js
+sed 's/await fetch(/await fake(/g' gas.js > testgas.js
+cat mock.txt >> testgas.js
+sed "s@./gas.js@./testgas.js@;s@./checkout.js@./testcheckout.js@;s/await fetch(/await fake(/g" worker.js > mock.js
 cat mock.txt >> mock.js
 sed 's/await fetch(/await fake(/g' checkout.js > testcheckout.js
 cat mock.txt >> testcheckout.js
 sed 's/worker.js/mock.js/' wrangler.jsonc > mock.jsonc
-node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var FRIEND_KEY_1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --var FRIEND_KEY_2:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --var RESEND_KEY:test --var MAIL_FROM:test --var MAIL_TO:test >/tmp/loghttp 2>&1 &
+node_modules/.bin/wrangler dev -c mock.jsonc --local --persist-to /tmp/test-$$ --port 8791 --var CONTROL_KEY:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz --var FRIEND_KEY_1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --var FRIEND_KEY_2:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --var GAS_URL:https://script.google.com/macros/s/test/exec --var GAS_SECRET:tttttttttttttttttttttttttttttttttttttttt >/tmp/loghttp 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 5
@@ -45,9 +48,26 @@ assert.equal(s.url,'https://checkout.stripe.com/g/pay/cs_test_dummy#keep');
 assert.equal((await statusOf(a)).url,'https://only-five.jp/posts/1');
 assert.equal((await statusOf(a)).notify,false);
 const guest=await statusOf(b);
-assert(guest.url.endsWith('#guest')&&guest.message.includes('メール受付済み'));
+assert(guest.url.endsWith('#guest')&&guest.message.includes('メール送信済み'));
 assert(!JSON.stringify(guest).includes('@example.com'));
 assert(!(await statusOf(a)).message.includes('メール'));
-assert(s.message.includes('メール受付済み'));
-assert.equal((await call('start?cid=105&auto=true')).status,409);
+assert(s.message.includes('メール送信済み'));
+assert.equal((await call('start?cid=105&auto=true')).status,200);
+await new Promise(r=>setTimeout(r,1200));
+assert((await statusOf()).active);
+await call('stop');
+assert.equal((await statusOf()).holds.length,1);
+assert.equal((await call('start?cid=107&auto=true')).status,200);
+await new Promise(r=>setTimeout(r,1600));
+const second=await statusOf();
+assert.deepEqual(second.holds.map(h=>h.post),['1','2']);
+assert.equal(second.holds[0].url,s.url);
+assert.equal(second.holds[1].url,guest.url);
+assert.match(second.message,/メール送信を確認できません/);
+assert.equal((await statusOf(b)).holds.length,1);
+assert.equal((await statusOf(a)).holds.length,0);
+await call("start?cid=107",a);
+await new Promise(r=>setTimeout(r,1400));
+assert.deepEqual((await statusOf(a)).available,["https://only-five.jp/posts/1","https://only-five.jp/posts/2"]);
+console.log('同一投稿の除外、別投稿の確保、通知、履歴の分離 OK');
 JS

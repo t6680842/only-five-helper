@@ -1,22 +1,23 @@
-<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>残数ウォッチ</title>
+<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>ONLY-FIVE ｜ 在庫監視・購入権の確保</title>
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}section:first-of-type{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
-button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}</style>
-<small>ONLY-FIVE　/　非公式</small><h1>残数ウォッチ</h1>
-<section><small>監視状況</small><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a></section>
+button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#only{width:20px;height:20px;vertical-align:middle;margin:8px 6px 8px 0;accent-color:#087462}#mode{font-size:15px}</style>
+<small>ONLY-FIVE</small><h1>在庫監視・購入権の確保</h1>
+<section><small>監視状況</small><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a><div id=available></div></section>
 <section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><button id=connect>ログイン</button></section>
 <div id=privateArea hidden>
+<section id=holds hidden></section>
 <p id=identity></p>
 <details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
-<p>運営者のCloudflareにログイン情報を暗号化して保存します。運営者はサーバーとキーを管理します。信頼できる場合のみ登録してください。変更時は両方を入力してください。メール通知が有効な場合、決済URLはログインに使用したメールアドレスに届きます。</p>
+<p>運営者のCloudflareにログイン情報を暗号化して保存します。運営者はサーバーとキーを管理します。信頼できる場合のみ登録してください。変更時は両方を入力してください。メール通知が有効な場合、運営者のGoogleアカウントを通じて送信され、送信済みメールにも宛先と決済URLが残る場合があります。決済URLはログインに使用したメールアドレスに届きます。</p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
 <label>パスワード<input id=password type=password autocomplete=off maxlength=1024 required></label>
 <button id=save>保存する</button><button id=forget>保存情報を削除</button>
 <p role=status id=notice></p></details>
 <section><label>クリエイターID<input id=cid inputmode=numeric placeholder="数字を入力"></label>
-<label><input type=checkbox style="width:auto" id=auto> 1件確保して決済URLを取得</label>
-<p>同じクリエイターの在庫確認は約3秒間隔で共有し、最初の在庫検出で終了します。支払いは手動です。</p>
-<button id=start>監視開始</button><button id=stop>停止を依頼</button></section>
+<label><input type=checkbox autocomplete=off id=only>監視のみ（購入権を確保しない）</label>
+<p id=mode></p>
+<button id=start>監視開始・自動確保</button><button id=stop>停止を依頼</button></section>
 <p>停止前に送信済みの確保は取り消せません。通信が切れてもクラウド側の監視は続きます。</p>
 <button id=logout>ログアウト（監視は継続）</button></div>
 <script>
@@ -24,14 +25,35 @@ const $=id=>document.getElementById(id);
 let api,key,timer;
 
 let serial=0;
+function mode(){
+ const only=$('only').checked;
+ $('mode').textContent=only?'約3秒ごとに公開一覧の全投稿を確認し、在庫が見つかったら投稿リンクを表示して停止します。':'約3秒ごとに公開一覧の全投稿を確認し、最初の対象投稿を1件確保して停止します。支払いは手動です。別の投稿を探すにはもう一度開始してください。同じ投稿は確保開始から45分間除外します。';
+ $('start').textContent=only?'監視のみ開始':'監視開始・自動確保';
+}
+$('only').onchange=mode;
+function historyList(holds){
+ const box=$('holds');
+ box.replaceChildren();box.hidden=!holds.length;
+ if(!holds.length)return;
+ const title=document.createElement('h2');title.textContent='購入権の確保履歴';box.append(title);
+ for(const h of holds.slice().reverse()){
+  const row=document.createElement('article');
+  row.textContent='投稿 '+h.post+'（クリエイター '+h.creator+'）';
+  const p=document.createElement('p');p.textContent=h.message;row.append(p);
+  if(/^https:\/\/checkout\.stripe\.com\//.test(h.url)){
+   const a=document.createElement('a');a.href=h.url;a.target='_blank';a.rel='noreferrer';a.textContent='Stripeで支払う ↗';row.append(a);
+  }
+  row.append('表示期限 '+new Date(h.until).toLocaleTimeString('ja-JP'));box.append(row);
+ }
+}
 function wipe(){$('password').value='';$('email').value=''}
 window.addEventListener('pagehide',wipe);
 async function run(action,body){
 let id;
 const editing=action==='credentials'||action==='forget';
 if(!api)return $('msg').textContent='接続設定を確認してください';
-const cid=$('cid').value.trim(),auto=$('auto').checked;
-if(action==='start'&&(!/^\d{1,10}$/.test(cid)||auto&&!confirm('ID '+cid+' の最初の在庫を価格にかかわらず1回確保しますか？')))return;
+const cid=$('cid').value.trim(),auto=!$('only').checked;
+if(action==='start'&&(!/^\d{1,10}$/.test(cid)||auto&&!confirm('ID '+cid+' の最初の対象投稿を価格にかかわらず1回確保しますか？')))return;
 clearTimeout(timer);id=++serial;
 try{
 if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent='処理中…'}
@@ -43,8 +65,14 @@ $('account').hidden=!('login' in s);
 $('registered').textContent=s.login==='legacy'?'Cloudflare設定':s.login?'登録済み':'未登録';
 $('save').disabled=!!s.active;
 $('forget').disabled=s.active||!s.login;
-$('auto').disabled=!s.login;
-if(!s.login)$('auto').checked=false;
+if(!s.login)$('only').checked=true;
+else if(action==='credentials'||$('privateArea').hidden)$('only').checked=false;
+if(s.active)$('only').checked=!s.auto;
+$('only').disabled=!s.login||s.active;
+$('stop').disabled=!s.active||s.sent===true;
+mode();
+const holds=s.holds||[];
+historyList(holds);
 if(editing){
  wipe();
  $('notice').textContent=action==='forget'?'削除しました。':'保存しました。ログインは自動確保時に行います。';
@@ -55,23 +83,30 @@ if(!Number.isInteger(s.slot)){logout();$('msg').textContent='Worker更新待ち�
 $('settings').hidden=true;$('privateArea').hidden=false;
 $('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ '+(s.notify?'決済URL通知先はログインメール':'決済メール未設定');
 $('msg').textContent=(s.creator?'ID '+s.creator+' ｜ ':'')+s.message;
-$('start').disabled=s.active||s.until>Date.now();
-if(s.until)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until).toLocaleTimeString('ja-JP')+' まで表示';
+$('start').disabled=s.active||(!s.post&&s.until>Date.now());
+if(s.until&&!s.post)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until).toLocaleTimeString('ja-JP')+' まで表示';
 $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
-$('link').hidden=!/^https:\/\/(?:only-five\.jp|checkout\.stripe\.com)\//.test(s.url);
+$('available').replaceChildren();
+for(const url of s.available||[]){
+ if(!/^https:\/\/only-five\.jp\/posts\/\d+$/.test(url))continue;
+ const a=document.createElement('a');a.href=url;a.rel='noreferrer';a.target='_blank';
+ a.textContent='投稿 '+url.split('/').pop()+' を開く ↗';a.style.display='block';a.style.padding='8px 0';
+ $('available').append(a);
+}
+$('link').hidden=!!s.available||!!s.post||!/^https:\/\/(?:only-five\.jp|checkout\.stripe\.com)\//.test(s.url);
 $('link').href=$('link').hidden?'':s.url;
 clearTimeout(timer);if(s.active)timer=setTimeout(()=>run('status'),3000);
-else if(s.until)timer=setTimeout(()=>{$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,s.until-Date.now()+500))
+else if(holds.length||s.until)timer=setTimeout(()=>{historyList(holds.filter(h=>h.until>Date.now()));$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,(holds[0]?.until||s.until)-Date.now()+500))
 }catch(e){
 if(id!==serial)return;
 if(e.message==='403'){logout();$('msg').textContent='操作キーを確認してください';return}
 if(editing){$('start').disabled=false;$('notice').textContent='更新を確認できません。入力と監視状況を確認してください。';$('save').disabled=$('forget').disabled=false;return}
-$('msg').textContent=e.message==='409'?'監視中または確保開始後45分以内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
+$('msg').textContent=e.message==='409'?'監視中、または旧設定の確保期限内です。再接続してください':e.message==='400'?'ID・ログイン設定を確認':'接続・操作を確認できません。再接続して状態を確認してください'}
 }
 function logout(){
  ++serial;clearTimeout(timer);key=api=null;wipe();
  $('token').value=$('cid').value=$('notice').textContent=$('identity').textContent='';
- $('auto').checked=false;$('link').hidden=true;$('link').removeAttribute('href');
+ historyList([]);$('available').replaceChildren();$('only').checked=false;$('link').hidden=true;$('link').removeAttribute('href');
  $('account').open=false;$('privateArea').hidden=true;$('settings').hidden=false;$('msg').textContent='未接続';
 }
 $('logout').onclick=logout;

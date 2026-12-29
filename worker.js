@@ -2,6 +2,7 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {seal,unlock} from './credentials.js';
 import {checkout} from './checkout.js';
+import {configured,notify} from './gas.js';
 const site='https://only-five.jp';
 // A replacement guest key must never inherit the previous user's data.
 function users(env){
@@ -37,7 +38,7 @@ async function scan(cid){
  const response=await fetch(site+'/creators/'+cid,{redirect:'manual',signal:AbortSignal.timeout(15000)});
  if(response.status===429)throw Error('rate-limit');
  if(!response.ok)throw Error();
- let anchor='',text='',seen=0,found='',bad=false;
+ let anchor='',text='',seen=0,found=new Set(),bad=false;
  const reader=new HTMLRewriter().on('a[href]',{element(e){
   anchor=e.getAttribute('href');e.onEndTag(()=>{anchor=''});
  }}).on('.remains-count',{element(e){
@@ -47,10 +48,10 @@ async function scan(cid){
    if(!/残り\s*[1-9]/.test(text.normalize('NFKC')))return;
    const u=new URL(href,site);
    if(u.origin!==site||!/^\/posts\/[0-9]+\/?$/.test(u.pathname))bad=true;
-   else found ||= site+u.pathname.replace(/\/$/,'');
+   else found.add(site+u.pathname.replace(/\/$/,''));
   });
  },text(chunk){text+=chunk.text}});
- await reader.transform(response).text();if(!seen||bad)throw Error();return found;
+ await reader.transform(response).text();if(!seen||bad)throw Error();return [...found];
 }
 export class Watch{
  constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
@@ -60,7 +61,7 @@ export class Watch{
   if(!/^[1-9]\d{0,9}$/.test(cid)||this.env.WATCH.idFromName('inventory:'+cid).toString()!==this.id)
    return new Response(null,{status:403});
   if(!this.pending&&(!this.snapshot||Date.now()-this.snapshot.at>=3000)){
-   this.pending=scan(cid).then(url=>({url}),err=>({error:err.message==='rate-limit'?'rate-limit':'scan'}))
+   this.pending=scan(cid).then(urls=>({urls}),err=>({error:err.message==='rate-limit'?'rate-limit':'scan'}))
     .then(data=>this.snapshot={...data,at:Date.now()}).finally(()=>{this.pending=null});
   }
   if(this.pending)await this.pending;
@@ -68,12 +69,29 @@ export class Watch{
  }
  read(){
   const s=this.kv.get('job')||{active:false,message:'停止中',url:''};
-  if(s.until&&s.until<=Date.now()){
-   s.active=false;s.url='';delete s.until;s.message='45分経過。公式履歴を確認してください';this.save(s);
-  }
+  const now=Date.now();
+  const holds=(s.holds||[]).filter(h=>h.until>now);
+  const changed=holds.length!==(s.holds||[]).length;
+  s.holds=holds;
+  // Existing jobs before this update have no post ID. Keep their original deadline.
+  if(s.until&&s.until<=now){
+   if(!s.post)s.active=false;
+   s.url='';delete s.until;s.message='決済リンクの表示期限が過ぎました。公式履歴を確認してください';this.save(s);
+  }else if(changed)this.save(s);
   return s
  }
- save(s){this.kv.put('job',s)}
+ save(s){
+  if(s.sent&&s.post&&s.until){
+   const h=s.holds.find(h=>h.post===s.post);
+   if(h)Object.assign(h,{url:s.url,message:s.message});
+  }
+  this.kv.put('job',s);
+ }
+ async cleanup(s){
+  const next=s.holds[0]?.until||s.until;
+  if(next)await this.store.setAlarm(next);
+  else await this.store.deleteAlarm();
+ }
  async fetch(req){
   const {pathname,searchParams:p}=new URL(req.url);
   if(pathname==='/inventory')return this.inventory(p.get('cid'));
@@ -91,17 +109,16 @@ export class Watch{
   }
   let s=this.read();
   if(pathname==='/start'){
-   if(s.active||s.until>Date.now())return new Response(null,{status:409});
+   if(s.active||(!s.post&&s.until>Date.now()))return new Response(null,{status:409});
    const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
    if(!/^[0-9]{1,10}$/.test(creator||'')||auto&&!this.hasLogin())return new Response(null,{status:400});
-   s={id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視開始'};
+   s={holds:s.holds,id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視開始'};
    this.save(s);await this.store.setAlarm(Date.now()+500);
-  }else if(pathname==='/stop'&&s.active){
-   if(s.sent)return Response.json({...s,login:this.hasLogin()});
-   s.active=false;s.message='停止中';this.save(s);await this.store.deleteAlarm();
+  }else if(pathname==='/stop'&&s.active&&!s.sent){
+   s.active=false;s.message='停止中';this.save(s);await this.cleanup(s);
   }
   return Response.json({...this.read(),login:this.hasLogin(),slot:user.i,
-   notify:!!(this.hasLogin()&&this.env.RESEND_KEY&&this.env.MAIL_FROM)});
+   notify:!!(this.hasLogin()&&configured(this.env))});
  }
  hasLogin(){
   const saved=this.kv.get('credentials');
@@ -109,23 +126,25 @@ export class Watch{
  }
  async alarm(){
   const s=this.read(),e=this.env;
-  if(!s.active)return;
+  if(!s.active)return this.cleanup(s);
   const user=this.user();
-  if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return}
+  if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return this.cleanup(s)}
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
   let step='在庫確認',recipient;
   try{
-   if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.store.setAlarm(s.until);return}
+   if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.cleanup(s);return}
    const inv=e.WATCH.get(e.WATCH.idFromName('inventory:'+s.creator));
    const stock=await (await inv.fetch('https://internal/inventory?cid='+s.creator)).json();
    if(stock.error)throw Error(stock.error);
-   s.url=stock.url;
+   const urls=stock.urls||[stock.url].filter(Boolean);
+   s.url=urls.find(url=>!s.auto||!s.holds.some(h=>h.post===url.split('/').pop()))||'';
    if(!current())return;
    if(!s.url){
     s.message='監視中 ・ '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
     this.save(s);await this.store.setAlarm(Math.max(Date.now()+100,stock.at+3000));return;
    }
-   s.message='在庫あり';
+   if(!s.auto)s.available=urls;
+   s.message='在庫あり ・ '+urls.length+'件';
    if(s.auto){
     s.message='在庫あり ・ ログイン中';this.save(s);
     step='ログイン情報の復号（操作キー変更後は再登録してください）';
@@ -135,8 +154,9 @@ export class Watch{
     if(!current())return;
     const payment=await checkout(account,s.url,async()=>{
      if(!current())return false;
-     s.sent=true;s.until=Date.now()+45*60000;s.url='';s.message='確保処理を開始。停止不可';
-     this.save(s);await this.store.setAlarm(s.until);await this.store.sync();return true;
+     s.post=s.url.split('/').pop();s.sent=true;s.until=Date.now()+45*60000;s.url='';s.message='確保処理を開始。停止不可';
+     s.holds.push({post:s.post,creator:s.creator,until:s.until});
+     this.save(s);await this.store.setAlarm(s.holds[0].until);await this.store.sync();return true;
     },name=>{step=name});
     if(!payment)return;
     recipient=account.OF_LOGIN;
@@ -146,15 +166,14 @@ export class Watch{
    s.message=error.message==='rate-limit'?'アクセス制限（429）のため監視停止':step+'で停止。'+(s.sent?'確保済みの可能性あり。公式履歴を確認':'設定・ログイン・通信を確認');
   }
   if(!current())return;
-  s.active=false;this.save(s);
-  if(e.RESEND_KEY&&e.MAIL_FROM&&recipient){
+  if(configured(e)&&recipient){
+   this.save(s);
    try{
-    if(!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(recipient))throw Error();
-    const r=await fetch('https://api.resend.com/emails',{redirect:'error',signal:AbortSignal.timeout(8000),method:'POST',headers:{Authorization:'Bearer '+e.RESEND_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:e.MAIL_FROM,to:[recipient],subject:'ONLY-FIVE 決済URLのお知らせ',text:s.message+'\n'+s.url})});
-    if(!r.ok)throw Error();
-    s.message+=' ・ メール受付済み';
-   }catch{s.message+=' ・ メール送信失敗'}
-   if(this.read().id===s.id)this.save(s);
+    await notify(e,recipient,s.url,s.post);
+    s.message+=' ・ メール送信済み';
+   }catch{s.message+=' ・ メール送信を確認できません'}
   }
+  s.active=false;this.save(s);
+  await this.cleanup(this.read());
  }
 }
