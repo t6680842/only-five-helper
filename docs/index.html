@@ -8,7 +8,7 @@ button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b
 <div id=privateArea hidden>
 <p id=identity></p>
 <details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
-<p>運営者のCloudflareにログイン情報を暗号化して保存します。運営者はサーバーとキーを管理します。信頼できる場合のみ登録してください。変更時は両方を入力してください。</p>
+<p>運営者のCloudflareにログイン情報を暗号化して保存します。運営者はサーバーとキーを管理します。信頼できる場合のみ登録してください。変更時は両方を入力してください。メール通知が有効な場合、決済URLはログインに使用したメールアドレスに届きます。</p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
 <label>パスワード<input id=password type=password autocomplete=off maxlength=1024 required></label>
 <button id=save>保存する</button><button id=forget>保存情報を削除</button>
@@ -53,7 +53,7 @@ else $('notice').textContent='';
 $('token').value='';
 if(!Number.isInteger(s.slot)){logout();$('msg').textContent='Worker更新待ち。しばらくして再接続してください';return}
 $('settings').hidden=true;$('privateArea').hidden=false;
-$('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ メール通知'+(s.notify?'あり':'なし');
+$('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ '+(s.notify?'決済URL通知先はログインメール':'決済メール未設定');
 $('msg').textContent=(s.creator?'ID '+s.creator+' ｜ ':'')+s.message;
 $('start').disabled=s.active||s.until>Date.now();
 if(s.until)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until).toLocaleTimeString('ja-JP')+' まで表示';

@@ -9,7 +9,7 @@ export async function seal(req,secret){
  const raw=await req.text();
  if(raw.length>4096)throw Error();
  const {email,password}=JSON.parse(raw);
- if(typeof email!=='string'||email.length>254||!/^\S+@[^@\s]+\.[^@\s]+$/.test(email)||
+ if(typeof email!=='string'||email.length>254||!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)||
     typeof password!=='string'||!password.length||password.length>1024)throw Error();
  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await derive(secret,salt),encoder.encode(JSON.stringify({OF_LOGIN:email,OF_PASSWORD:password})));

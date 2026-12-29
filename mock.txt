@@ -1,13 +1,21 @@
 let checks=0;
 async function fake(url,options={}){
  const html=body=>new Response(body,{headers:{'Content-Type':'text/html;charset=utf-8'}});
+ if(url.endsWith('/creators/106'))return html('<a href="/posts/2"><div class="remains-count">残り１枚</div></a>');
  if(url.endsWith('/creators/105')&&++checks===1)return html('<a href="/posts/1"><span class="remains-count">残り０枚</span></a>');
  if(url.endsWith('/creators/105'))return html('<a href="/posts/1"><div class="remains-count">残り２枚</div></a>');
  if(url.endsWith('/login')&&!options.method)return new Response('<form action="/login" method="post"><input name="session[email]"><input name="session[password]"><input name="authenticity_token" value="first"></form>',{headers:{'set-cookie':'session=first; Secure; Path=/; HttpOnly'}});
  if(url.endsWith('/login')&&options.headers.Cookie==='session=first'&&options.body.get('authenticity_token')==='first')return new Response(null,{status:302,headers:{location:'/','set-cookie':'session=second; Secure; Path=/; HttpOnly'}});
+ if(url.endsWith('/posts/2/charge_confirmation'))return html('<meta name="csrf-token" content="guest"><button class="pay-button">決済に進む</button><script>ajax({url:"/posts/2/start_session"});Stripe("pk_test_guest").redirectToCheckout()</script>');
+ if(url.endsWith('/posts/2/start_session'))return Response.json({stripe_session_id:'cs_test_guest'});
+ if(url.endsWith('/cs_test_guest/init'))return Response.json({url:'https://checkout.stripe.com/g/pay/cs_test_guest#guest'});
  if(url.endsWith('/charge_confirmation')&&options.headers.Cookie==='session=second')return html('<meta name="csrf-token" content="second"><button class="pay-button">決済に進む</button><script>ajax({url:"/posts/1/start_session"});Stripe("pk_test_demo").redirectToCheckout()</script>');
  if(url.endsWith('/start_session')&&options.headers['X-CSRF-Token']==='second')return Response.json({stripe_session_id:'cs_test_dummy'});
  if(url.endsWith('/cs_test_dummy/init')&&!options.headers&&options.body.get('key')==='pk_test_demo')return Response.json({id:'page_test',url:'https://checkout.stripe.com/g/pay/cs_test_dummy#keep'});
- if(url.endsWith('/emails')&&JSON.parse(options.body).text.endsWith('#keep'))return Response.json({});
+ if(url.endsWith('/emails')){
+  const {to,text,cc,bcc}=JSON.parse(options.body);
+  const expected=text.endsWith('#keep')?'example@example.com':text.endsWith('#guest')?'guest@example.com':null;
+  if(expected&&to.length===1&&to[0]===expected&&!cc&&!bcc)return Response.json({});
+ }
  throw Error('unexpected');
 }

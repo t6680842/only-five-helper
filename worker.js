@@ -6,12 +6,11 @@ const site='https://only-five.jp';
 // A replacement guest key must never inherit the previous user's data.
 function users(env){
  const slots=[0,1,2,3,4].map(i=>({
-  i,key:i?env['FRIEND_KEY_'+i]:env.CONTROL_KEY,
-  mail:i?env['MAIL_TO_'+i]:env.MAIL_TO
+  i,key:i?env['FRIEND_KEY_'+i]:env.CONTROL_KEY
  }));
  return slots.filter(({key})=>typeof key==='string'&&key.length>=32&&
-  slots.filter(x=>x.key===key).length===1).map(({key,i,mail})=>({
-   key,i,mail,id:env.WATCH.idFromName(i?'guest:'+i+':'+createHash('sha256').update(key).digest('hex'):'owner')
+  slots.filter(x=>x.key===key).length===1).map(({key,i})=>({
+   key,i,id:env.WATCH.idFromName(i?'guest:'+i+':'+createHash('sha256').update(key).digest('hex'):'owner')
   }));
 }
 function authorized(req,env){
@@ -102,7 +101,7 @@ export class Watch{
    s.active=false;s.message='停止中';this.save(s);await this.store.deleteAlarm();
   }
   return Response.json({...this.read(),login:this.hasLogin(),slot:user.i,
-   notify:!!(user.mail&&this.env.RESEND_KEY&&this.env.MAIL_FROM)});
+   notify:!!(this.hasLogin()&&this.env.RESEND_KEY&&this.env.MAIL_FROM)});
  }
  hasLogin(){
   const saved=this.kv.get('credentials');
@@ -114,7 +113,7 @@ export class Watch{
   const user=this.user();
   if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return}
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
-  let step='在庫確認';
+  let step='在庫確認',recipient;
   try{
    if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.store.setAlarm(s.until);return}
    const inv=e.WATCH.get(e.WATCH.idFromName('inventory:'+s.creator));
@@ -140,6 +139,7 @@ export class Watch{
      this.save(s);await this.store.setAlarm(s.until);await this.store.sync();return true;
     },name=>{step=name});
     if(!payment)return;
+    recipient=account.OF_LOGIN;
     s.url=payment;s.message='決済URL取得。支払いは未完了です。期限は公式画面で確認してください';
    }
   }catch(error){
@@ -147,9 +147,10 @@ export class Watch{
   }
   if(!current())return;
   s.active=false;this.save(s);
-  if(e.RESEND_KEY&&e.MAIL_FROM&&user.mail){
+  if(e.RESEND_KEY&&e.MAIL_FROM&&recipient){
    try{
-    const r=await fetch('https://api.resend.com/emails',{redirect:'error',signal:AbortSignal.timeout(8000),method:'POST',headers:{Authorization:'Bearer '+e.RESEND_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:e.MAIL_FROM,to:[user.mail],subject:'ONLY-FIVE 監視終了',text:s.message+'\n'+s.url})});
+    if(!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(recipient))throw Error();
+    const r=await fetch('https://api.resend.com/emails',{redirect:'error',signal:AbortSignal.timeout(8000),method:'POST',headers:{Authorization:'Bearer '+e.RESEND_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:e.MAIL_FROM,to:[recipient],subject:'ONLY-FIVE 決済URLのお知らせ',text:s.message+'\n'+s.url})});
     if(!r.ok)throw Error();
     s.message+=' ・ メール受付済み';
    }catch{s.message+=' ・ メール送信失敗'}
