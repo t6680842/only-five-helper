@@ -27,7 +27,7 @@ let api,key,timer;
 let serial=0;
 function mode(){
  const only=$('only').checked;
- $('mode').textContent=only?'約3秒ごとに公開一覧の全投稿を確認し、在庫が見つかったら投稿リンクを表示して停止します。':'約3秒ごとに公開一覧の全投稿を確認し、最初の対象投稿を1件確保して停止します。支払いは手動です。別の投稿を探すにはもう一度開始してください。同じ投稿は確保開始から45分間除外します。';
+ $('mode').textContent=only?'約3秒ごとに公開一覧の全投稿を確認し、在庫が見つかったら投稿リンクを表示して停止します。':'約3秒ごとに公開一覧の全投稿を確認し、価格にかかわらず最初の対象投稿を1件確保して停止します。支払いは手動です。別の投稿を探すにはもう一度開始してください。同じ投稿は確保開始から45分間除外します。';
  $('start').textContent=only?'監視のみ開始':'監視開始・自動確保';
 }
 $('only').onchange=mode;
@@ -53,7 +53,7 @@ let id;
 const editing=action==='credentials'||action==='forget';
 if(!api)return $('msg').textContent='接続設定を確認してください';
 const cid=$('cid').value.trim(),auto=!$('only').checked;
-if(action==='start'&&(!/^\d{1,10}$/.test(cid)||auto&&!confirm('ID '+cid+' の最初の対象投稿を価格にかかわらず1回確保しますか？')))return;
+if(action==='start'&&!/^\d{1,10}$/.test(cid))return;
 clearTimeout(timer);id=++serial;
 try{
 if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent='処理中…'}
