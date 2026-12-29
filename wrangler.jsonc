@@ -1,0 +1,10 @@
+{
+ "name":"only-five-helper",
+ "main":"worker.js",
+ "compatibility_date":"2026-04-01",
+ "compatibility_flags":["nodejs_compat"],
+ "workers_dev":true,
+ "assets":{"directory":"./docs"},
+ "durable_objects":{"bindings":[{"name":"WATCH","class_name":"Watch"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["Watch"]}]
+}
