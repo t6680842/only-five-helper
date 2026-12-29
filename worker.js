@@ -38,7 +38,7 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/refresh-name','/search'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/search','/post'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
@@ -72,6 +72,25 @@ async function searchCreators(req){
    }}).transform(page).text();
   if(!recognized)throw Error();
   return Response.json([...creators.values()]);
+ }catch{return new Response(null,{status:502})}
+}
+async function postDetails(id){
+ try{
+  const page=await fetch(site+'/posts/'+id,{redirect:'manual',signal:AbortSignal.timeout(8000)});
+  if(!page.ok)return new Response(null,{status:502});
+  let title='',og='',photo='',first=true;
+  function image(src){
+   if(!src)return;
+   const url=new URL(src,site);
+   if(url.origin===site&&url.pathname.startsWith('/uploads/post/image/'+id+'/'))photo=url.href;
+  }
+  await new HTMLRewriter()
+   .on('meta[property="og:title"]',{element(el){og=(el.getAttribute('content')||'').replace(/\s*\|\s*only[ -]?five\s*$/i,'')}})
+   .on('meta[property="og:image"]',{element(el){image(el.getAttribute('content'))}})
+   .on('img.post-image',{element(el){if(!photo)image(el.getAttribute('src'))}})
+   .on('.post-title',{element(el){el.onEndTag(()=>{first=false})},text(t){if(first)title+=t.text}})
+   .transform(page).text();
+  return Response.json({title:(title.trim()||og.trim()).slice(0,300),photo});
  }catch{return new Response(null,{status:502})}
 }
 async function profile(cid){
@@ -258,20 +277,25 @@ export class Watch{
     return Response.json({email:account.OF_LOGIN,revision:record?.revision||'legacy'});
    }catch{return conflict()}
   }
-  if(pathname==='/refresh-name'){
+  // Backfill old accounts only on the user's own connection. Never block polling with sign-in.
+  if(pathname==='/status'&&!this.verifying&&!this.read().active){
    const record=this.kv.get('credentials');
-   if(!record||this.verifying||this.read().active)return conflict();
-   this.verifying=true;
-   try{
-    const info=await verifyLogin(await unlock(record,user.i?{CONTROL_KEY:user.key}:this.env));
-    if(!this.user(req)||this.kv.get('credentials')?.revision!==record.revision)return denied();
-    if(info.displayName)record.displayName=info.displayName;
-    record.nameStatus=info.nameStatus;
-    record.verified=true;
-    this.kv.put('credentials',record);
-   }catch(err){
-    return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});
-   }finally{this.verifying=false}
+   if(record?.verified&&!record.displayName&&!(record.retryNameAt>Date.now())){
+    this.verifying=true;
+    try{
+     let info;
+     try{info=await verifyLogin(await unlock(record,user.i?{CONTROL_KEY:user.key}:this.env))}
+     catch{info={nameStatus:'ログイン名を取得できませんでした'}}
+     if(!this.user(req)||this.kv.get('credentials')?.revision!==record.revision)return denied();
+     Object.assign(record,info,{retryNameAt:Date.now()+3600000});
+     this.kv.put('credentials',record);
+    }finally{this.verifying=false}
+   }
+  }
+  if(pathname==='/post'){
+   const post=p.get('id');
+   if(!/^\d+$/.test(post)||!this.read().holds.some(h=>h.post===post))return denied();
+   return postDetails(post);
   }
   if(pathname==='/search')return searchCreators(req);
   if(pathname==='/profile')return profile(p.get('cid'));
@@ -285,6 +309,7 @@ export class Watch{
      try{record=await seal(req,user.key)}
      catch{return new Response(null,{status:400})}
      Object.assign(record,await verifyLogin(await unlock(record,{CONTROL_KEY:user.key})));
+     if(!record.displayName)record.retryNameAt=Date.now()+3600000;
      record.verified=true;record.revision=crypto.randomUUID();
     }catch(err){
      return new Response(null,{status:err.message==='login'?422:err.message==='rate-limit'?429:502});

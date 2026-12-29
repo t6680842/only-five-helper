@@ -56,20 +56,24 @@ export async function verifyLogin(account){
    page=await shop(dest.href);
   }
   if(!page.ok)return {nameStatus:'HTTP '+page.status};
-  const names=[];
-  let current;
-  const capture={element(el){
-   const item={value:''};
-   names.push(item);current=item;
-   el.onEndTag(()=>{current=null});
-  },text(chunk){if(current)current.value+=chunk.text}};
+  const names=new Set();
+  let cell;
   await new HTMLRewriter()
-   .on('.account-name',capture)
-   .on('input[name="account[name]"]',{element(el){names.push({value:el.getAttribute('value')||''})}})
+   .on('#account .info .info-cell',{element(el){
+    cell={label:'',value:''};
+    el.onEndTag(()=>{
+     const name=cell?.value.trim();
+     if(name)names.add(name);
+     cell=null;
+    });
+   }})
+   .on('#account .info .info-cell .info-cell-label',{text(t){if(cell)cell.label+=t.text}})
+   .on('#account .info .info-cell .info-cell-title',{text(t){
+    if(cell?.label.trim()==='アカウント名')cell.value+=t.text;
+   }})
    .transform(page).text();
-  const values=new Set(names.map(x=>x.value.trim().replace(/\s+/g,' ')).filter(Boolean));
-  if(values.size!==1)return {nameStatus:values.size?'候補が複数あります':'マイページに表示名が見つかりません'};
-  const [name]=values;
+  if(names.size!==1)return {nameStatus:names.size?'候補が複数あります':'マイページに表示名が見つかりません'};
+  const [name]=names;
   if(name.length>100||/[^\s@]+@[^\s@]+\.[^\s@]+/.test(name))return {nameStatus:'表示名を公開できません'};
   return {displayName:name,nameStatus:'ok'};
  }catch{return {nameStatus:'マイページの通信エラー'}}

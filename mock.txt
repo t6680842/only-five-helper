@@ -2,6 +2,7 @@ let checks=0;
 import {createHmac as sign} from 'node:crypto';
 async function fake(url,options={}){
  const html=body=>new Response(body,{headers:{'Content-Type':'text/html;charset=utf-8'}});
+ if(url.endsWith('/posts/1'))return html('<meta property="og:title" content="テスト投稿 | Only Five"><img class="post-image" src="/uploads/post/image/1/mock.jpeg">');
  if(url.includes('/search?'))return html('<form class="search-form"></form><div class="search-results"><a class="creator-info" href="/creators/107"><div class="profile-image" style="background-image:url(/uploads/creator/profile/107/example.png)"></div><h2 class="creator-name">検索テスト</h2></a><a class="creator-info" href="https://example.com/creators/42"><h2 class="creator-name">対象外</h2></a></div>');
  if(url.endsWith('/creators/3130'))return html('<meta property="og:image" content="https://only-five.jp/uploads/creator/profile/3130/test.png"><div class="profile-main"><h2 class="creator-name">テスト</h2></div><a href="/posts/10"><span class="remains-count">残り０枚</span></a>');
  if(url.endsWith('/creators/107'))return html('<a href="/posts/1"><div class="remains-count">残り１枚</div></a><a href="/posts/2"><div class="remains-count">残り１枚</div></a>');
@@ -11,7 +12,7 @@ async function fake(url,options={}){
  if(url.endsWith('/creators/105')&&++checks===1)return html('<a href="/posts/1"><span class="remains-count">残り０枚</span></a>');
  if(url.endsWith('/creators/105'))return html('<a href="/posts/1"><div class="remains-count">残り２枚</div></a>');
  if(url.endsWith('/login')&&!options.method)return new Response('<form action="/login" method="post"><input name="session[email]"><input name="session[password]"><input name="authenticity_token" value="first"></form>',{headers:{'set-cookie':'session=first; Secure; Path=/; HttpOnly'}});
- if(url.endsWith('/accounts/123/mypage')&&options.headers.Cookie==='session=second')return html('<div class="mypage-account"><div class="account-details"><div class="account-name">利用テスト名</div></div></div><span class="account-name">利用テスト名</span>');
+ if(url.endsWith('/accounts/123/mypage')&&options.headers.Cookie==='session=second')return html('<div id="account"><div class="info"><a class="info-cell info-cell-colored"><h4 class="info-cell-title">ONLY ONEマイページ</h4></a><div class="info-cell"><h5 class="info-cell-label">アカウント名</h5><h4 class="info-cell-title">利用テスト名</h4></div><div class="info-cell"><h5 class="info-cell-label">メールアドレス</h5><h4 class="info-cell-title">test@example.com</h4></div></div><h5 class="creator-name">別の人</h5></div>');
  if(url==='https://only-five.jp/'&&options.headers.Cookie==='session=second')return html('<div class="header-right"><a class="account-button" href="/accounts/123/mypage"></a></div>');
  if(url.endsWith('/login')&&options.body.get('session[password]')==='wrong')return html('login failed');
  if(url.endsWith('/login')&&options.body.get('session[password]')==='offline')throw Error('offline');
