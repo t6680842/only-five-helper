@@ -18,7 +18,7 @@ button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b
 <p role=status id=adminMsg></p><div id=members></div>
 <button id=reloadUsers>一覧を更新</button>
 </details>
-<details id=account hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
+<details id=account open hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
 <p>保存時にログインを確認します。決済URLの通知先はこのメールアドレスです。</p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
 <label for=password>パスワード</label>
@@ -179,11 +179,11 @@ if(!r.ok)throw Error(r.status);
 const s=await r.json();
 if(id!==serial)return;
 $('account').hidden=!('login' in s);
+if(!s.login||$('privateArea').hidden||editing)$('account').open=!s.login;
 const tag=s.login?(s.revision||'legacy'):null;
 if($('privateArea').hidden||editing||revision!==tag){
  wipe();slot=s.slot;revision=tag;
  password.placeholder=tag?'••••••••':'';
- if($('privateArea').hidden||editing)$('account').open=!s.login;
  if(action==='credentials'){
   $('email').value=JSON.parse(body).email;
   if($('remember').checked&&s.revision){
