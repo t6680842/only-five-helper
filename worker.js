@@ -38,7 +38,7 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/search','/post'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/search','/post','/favorite','/test-mail'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
@@ -78,7 +78,7 @@ async function postDetails(id){
  try{
   const page=await fetch(site+'/posts/'+id,{redirect:'manual',signal:AbortSignal.timeout(8000)});
   if(!page.ok)return new Response(null,{status:502});
-  let title='',og='',photo='',first=true;
+  let title='',og='',photo='',first=true,price='',priceDone=false;
   function image(src){
    if(!src)return;
    const url=new URL(src,site);
@@ -88,9 +88,11 @@ async function postDetails(id){
    .on('meta[property="og:title"]',{element(el){og=(el.getAttribute('content')||'').replace(/\s*\|\s*only[ -]?five\s*$/i,'')}})
    .on('meta[property="og:image"]',{element(el){image(el.getAttribute('content'))}})
    .on('img.post-image',{element(el){if(!photo)image(el.getAttribute('src'))}})
+   .on('.post-container .post-price',{element(el){el.onEndTag(()=>{priceDone=true})},text(t){if(!priceDone)price+=t.text}})
    .on('.post-title',{element(el){el.onEndTag(()=>{first=false})},text(t){if(first)title+=t.text}})
    .transform(page).text();
-  return Response.json({title:(title.trim()||og.trim()).slice(0,300),photo});
+  price=price.normalize('NFKC').trim();
+  return Response.json({price:/^(?:¥[0-9,]+|[0-9,]+円)$/.test(price)?price:undefined,title:(title.trim()||og.trim()).slice(0,300),photo});
  }catch{return new Response(null,{status:502})}
 }
 async function profile(cid){
@@ -197,12 +199,23 @@ export class Watch{
   const op=p.get('op')||'list';
   let member=this.kv.get('member'),issued;
   const legacy=!!this.env['FRIEND_KEY_'+slot];
+  if(op==='note'){
+   if((!member&&!legacy)||(member&&member.version!==p.get('version')))return conflict();
+   if(Number(req.headers.get('Content-Length'))>2048)return new Response(null,{status:400});
+   const data=await req.json().catch(()=>null);
+   if(typeof data?.alias!=='string'||typeof data.note!=='string'||data.alias.length>32||data.note.length>240)
+    return new Response(null,{status:400});
+   if(member?.version!==this.kv.get('member')?.version)return conflict();
+   this.kv.put('annotation',{alias:data.alias.trim(),note:data.note.trim()});
+   return Response.json({ok:true});
+  }
+  const annotation=op==='list'?this.kv.get('annotation'):undefined;
   if(legacy&&!member){
    if(op!=='list')return conflict();
    const fixed=users(this.env).find(u=>u.i===slot);
    if(!fixed)return Response.json({slot,state:'legacy',phase:'unknown'});
    const info=await this.env.WATCH.get(fixed.id).fetch('https://internal/activity');
-   return Response.json({slot,state:'legacy',...await info.json()});
+   return Response.json({slot,state:'legacy',annotation,...await info.json()});
   }
   if(op==='issue'){
    if(member)return conflict();
@@ -215,6 +228,7 @@ export class Watch{
    const s=this.read();
    if(op==='delete'){
     if(s.active&&s.sent)return conflict();
+    for(const field of ['annotation','favorites','recent'])this.kv.delete(field);
     this.lastUse=null;this.kv.delete('lastUse');
     this.kv.delete('member');this.kv.delete('credentials');this.kv.delete('job');
     member=null;
@@ -228,7 +242,7 @@ export class Watch{
     }
    }
   }
-  return Response.json({slot,state:!member?'empty':legacy?'conflict':member.enabled?'enabled':'disabled',version:member?.version,issued,
+  return Response.json({slot,annotation,state:!member?'empty':legacy?'conflict':member.enabled?'enabled':'disabled',version:member?.version,issued,
    ...(member&&op==='list'?{tracked:!!member.issuedAt,...await this.activity()}:{})});
  }
  scheduler(){
@@ -288,6 +302,28 @@ export class Watch{
   const user=this.user(req);
   if(!user)return new Response(null,{status:403});
   if(user.i)this.recordUse();
+  if(pathname==='/test-mail'){
+   if(user.i)return denied();
+   const record=this.kv.get('credentials');
+   if(!record?.verified||!configured(this.env))return conflict();
+   if(this.kv.get('mailAfter')>Date.now())return new Response(null,{status:429});
+   this.kv.put('mailAfter',Date.now()+60000);
+   try{
+    const account=await unlock(record,this.env);
+    if(this.kv.get('credentials')?.revision!==record.revision)return conflict();
+    await notify(this.env,account.OF_LOGIN,'','test');
+    return Response.json({ok:true});
+   }catch{return new Response(null,{status:502})}
+  }
+  if(pathname==='/favorite'){
+   const cid=p.get('cid'),op=p.get('op');
+   if(!/^[1-9]\d{0,9}$/.test(cid)||!['add','remove'].includes(op))return new Response(null,{status:400});
+   const ids=(this.kv.get('favorites')||[]).filter(id=>id!==cid);
+   if(op==='add')ids.unshift(cid);
+   if(ids.length>30)return conflict();
+   this.kv.put('favorites',ids);
+   return Response.json({favorites:ids});
+  }
   if(pathname==='/account'){
    const record=this.kv.get('credentials');
    if(!this.hasLogin())return conflict();
@@ -344,6 +380,7 @@ export class Watch{
    if(this.verifying||s.active||(!s.post&&s.until>Date.now()))return new Response(null,{status:409});
    const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
    if(!/^[0-9]{1,10}$/.test(creator||'')||!auto||!this.hasLogin())return new Response(null,{status:400});
+   this.kv.put('recent',[creator,...(this.kv.get('recent')||[]).filter(id=>id!==creator)].slice(0,5));
    s={holds:s.holds,id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視中'};
    this.save(s);await this.store.setAlarm(Date.now());
   }else if(pathname==='/stop'&&s.active&&!s.sent){
@@ -360,7 +397,7 @@ export class Watch{
   if(view.active&&view.id===s.id&&at&&view.message==='監視中')
    view.message+=(empty?' ・ 在庫なし':'')+' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
   const saved=this.kv.get('credentials');
-  return Response.json({...view,displayName:saved?.displayName||null,nameStatus:saved?.nameStatus,revision:saved?.revision,verified:!!saved?.verified,login:this.hasLogin(),slot:user.i,
+  return Response.json({...view,favorites:this.kv.get('favorites')||[],recent:this.kv.get('recent')||[],displayName:saved?.displayName||null,nameStatus:saved?.nameStatus,revision:saved?.revision,verified:!!saved?.verified,login:this.hasLogin(),slot:user.i,
    notify:!!(this.hasLogin()&&configured(this.env))});
  }
  hasLogin(){

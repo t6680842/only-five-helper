@@ -1,30 +1,73 @@
 <!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>ONLY-FIVE-HELPER</title>
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}#statusPanel{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
-button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#profile:not([hidden]),.target{display:flex;align-items:center;gap:14px;padding:12px;background:#eef4f1;margin-bottom:14px;border-radius:14px;overflow-wrap:anywhere}#profile img,.target img{width:54px;height:54px;object-fit:cover;border-radius:50%}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members p{overflow-wrap:anywhere}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}#passBox{position:relative}#password{padding-right:54px}#eye{position:absolute;right:4px;top:10px;width:46px;height:46px;margin:0;padding:10px;background:transparent;color:#175f55;border:none;display:grid;place-items:center}#eye svg{width:24px;height:24px}#eye[aria-pressed=false] .slash{display:none}#eyeNote{font-size:14px;color:#924424}#finder>div:first-of-type{display:flex;gap:8px}#query{min-width:0}#findButton{width:auto;flex-shrink:0}#matches{max-height:310px;overflow-y:auto}#matches button{color:#153d39;text-align:left;margin:0 0 8px}#matches button:hover{border-color:#087462}#findMsg:empty{display:none}#findMsg{font-size:14px}
+button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#profile:not([hidden]),.target{display:flex;align-items:center;gap:14px;padding:12px;background:#eef4f1;margin-bottom:14px;border-radius:14px;overflow-wrap:anywhere}#profile img,.target img{width:54px;height:54px;object-fit:cover;border-radius:50%}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members p{overflow-wrap:anywhere}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}#passBox{position:relative}#password{padding-right:54px}#eye{position:absolute;right:4px;top:10px;width:46px;height:46px;margin:0;padding:10px;background:transparent;color:#175f55;border:none;display:grid;place-items:center}#eye svg{width:24px;height:24px}#eye[aria-pressed=false] .slash{display:none}#eyeNote{font-size:14px;color:#924424}#finder>div:first-of-type{display:flex;gap:8px}#query{min-width:0}#findButton{margin-bottom:14px;width:auto;flex-shrink:0}#matches{max-height:310px;overflow-y:auto}#matches button{color:#153d39;text-align:left;margin:0 0 8px}#matches button:hover{border-color:#087462}#findMsg:empty{display:none}#findMsg{font-size:14px}
 #statusProfile:not([hidden]),.postCard{display:flex;align-items:center;gap:14px;overflow-wrap:anywhere;margin:12px 0}
 #statusProfile img,.postCard img{object-fit:cover;flex:none;width:56px;height:56px;border-radius:50%}
 .postCard img{width:76px;height:76px;border-radius:12px}
 .postMeta{font-size:13px;color:#486961;margin-top:4px}
 #holds a{color:white;background:#087462;border-radius:10px;text-align:center;text-decoration:none;margin:12px 0}
+[hidden]{display:none!important}
+html{scroll-padding-bottom:106px}
+body{padding:24px 16px calc(105px + env(safe-area-inset-bottom));font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+header,.split{display:flex;align-items:center;gap:11px}
+header{margin:0 2px 22px}header svg{width:34px}h1{margin:0;font-size:20px;letter-spacing:.03em}
+.split{justify-content:space-between}small{font-weight:600;letter-spacing:.08em;color:#d5efe7}
+section,details{box-shadow:0 2px 7px #174b3c08;margin:0 0 16px;padding:18px}
+#statusPanel{background:linear-gradient(115deg,#0e4039,#12594c);padding:20px}
+#badge{border-radius:20px;font-size:13px;color:#374c47;background:#e1eae7;padding:5px 12px}
+#badge[data-kind=on]{background:#b1f6cd;color:#065131}
+#badge[data-kind=wait],.warning{background:#ffebc2;color:#814309}
+#badge[data-kind=pay]{background:#d5eaff;color:#164c88}
+#badge[data-kind=error]{background:#ffe2de;color:#942118}
+#msg{font-size:14px;margin:14px 0 0}#statusProfile img{border:2px solid #ffffff50}
+button,input{font-size:16px;min-height:46px}button{border:0;padding:12px}button:last-child{margin-bottom:0}
+.secondary,#stop,#forget,#doneKey,#reloadUsers,#members button+button{border:1px solid #b8d4cc;background:white;color:#126053}
+#stop,#forget{color:#a13727;border-color:#eccbc1}
+#query{padding:10px}#finder label,summary{font-weight:700}#mode,#cloud,#identity,#history>p,#starHelp,#team p,#prefs p{color:#496861;font-size:14px}
+#star{margin:0 0 6px}#star[aria-pressed=true]{background:#fff6dc;color:#77500d;border-color:#f7db97}
+#starMsg:empty,#notice:empty,#storageMsg:empty,#eyeNote:empty{display:none}
+#pay,#holds a{display:block;text-align:center;background:#087462;border-radius:12px;color:white;text-decoration:none;font-weight:700;margin-top:14px;padding:13px}
+#pay{background:#dcfff1;color:#075542}#holds time{font-weight:600;color:#87551a}
+#recent button,#starList button{color:#103e36;text-align:left;margin:8px 0;font-size:14px}
+#recent img,#starList img{width:42px;height:42px}#recent button:after,#starList button:after{content:"›";margin-left:auto;font-size:22px}
+#members .warning{border-radius:10px;padding:10px;color:#814309}
+#members input,#members textarea{font:inherit;padding:8px;margin:4px 0;width:100%;box-sizing:border-box;border:1px solid #bed5cd;border-radius:9px;font-size:16px}
+#members button{font-size:14px}#team #counts{font-size:16px;font-weight:700;color:#075542}
+#members details{padding:10px 0;box-shadow:none;margin:0;font-size:14px}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,510px);display:flex;background:white;padding:8px 0 calc(9px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;box-shadow:0 -3px 20px #0f493c10;z-index:3}
+nav button{display:grid;justify-items:center;gap:4px;flex:1;white-space:nowrap;border:0;margin:0;padding:6px 0;background:none;color:#56716c;font-size:clamp(10px,2.9vw,12px)}
+nav svg{width:23px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+nav [aria-current=page]{background:#e6f6ef;color:#00624e}
 </style>
-<h1>ONLY-FIVE-HELPER</h1>
-<section id=statusPanel><small>監視状況</small><div id=statusProfile hidden></div><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a></section>
+<header><svg viewBox="0 0 36 36" aria-hidden=true><rect width="36" height="36" rx="11" fill="#087462"/><path d="M7 19H12L16 10L21 26L24 17H29" fill="none" stroke="white" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg><h1>ONLY-FIVE-HELPER</h1></header>
+<section id=statusPanel><div class=split><small>監視状況</small><b id=badge>未接続</b></div><div id=statusProfile hidden></div><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a><a id=pay hidden target=_blank rel=noreferrer>決済画面を開く ↗</a></section>
 <section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><label><input id=remember type=checkbox checked>このブラウザで次回から自動ログイン</label><p id=rememberNote>操作キーと、今後登録するパスワードの暗号化コピーを保存します。共用端末ではチェックを外してください。</p><button id=connect>ログイン</button></section>
+
 <div id=privateArea hidden>
-<section id=holds hidden></section>
-<p id=identity></p>
 <p role=status id=storageMsg></p>
-<details id=admin hidden><summary>利用者管理（オーナー専用）</summary>
-<p>キーの表示は発行時のみです。最終利用は管理画面からのアクセス時刻です。</p>
-<div id=issued hidden>
-<label><span id=issuedFor></span><input readonly id=newKey autocomplete=off></label>
-<button id=copyKey>キーをコピー</button><button id=doneKey>表示を閉じる</button>
+<div id=home>
+<section id=guide><h2>ご利用の流れ</h2><ol><li>ONLY-FIVEアカウントを登録</li><li>クリエイターを選択</li><li>監視を開始</li><li>メールか購入履歴から手動で決済</li></ol>
+<button id=register>ログイン情報を登録</button></section>
+<section id=controls>
+<div id=selection><form id=finder>
+<label for=query>クリエイターを探す</label>
+<div><input type=search id=query autocomplete=off maxlength=256 placeholder="名前・ID・公式URL"><button id=findButton type=submit>検索</button></div>
+<p id=findMsg role=status></p><div id=matches></div>
+</form>
+
+<input type=hidden id=cid>
+<div id=profile role=status hidden></div>
+<button id=star class=secondary hidden></button>
+<p id=starMsg role=status></p>
+<p id=mode>約3秒ごとに公開一覧を確認し、価格を問わず最初の1件を確保して停止します。支払いは手動です。同じ投稿は45分間除外します。</p></div>
+<button id=start>監視開始・自動確保</button><button id=stop>監視停止</button>
+<p id=cloud>画面を閉じても監視は続きます。送信済みの確保は取り消せません。</p></section>
+<section id=recentPanel hidden><h2>最近の監視先</h2><div id=recent></div></section>
 </div>
-<p role=status id=adminMsg></p><div id=members></div>
-<button id=reloadUsers>一覧を更新</button>
-</details>
-<details id=account open hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
+<div id=stars hidden><section><h2>お気に入り</h2><p id=starHelp></p><div id=starList></div></section></div>
+<div id=history hidden><section id=holds hidden></section><section id=noHistory><h2>購入履歴</h2>表示中の履歴はありません。</section><p>未決済の投稿も含みます。表示は確保開始から45分間です。支払期限と金額は公式画面でご確認ください。</p></div>
+<div id=prefs hidden><h2>設定</h2><p id=identity></p><details id=account open hidden><summary>ONLY-FIVE ログイン設定 ・ <span id=registered></span></summary>
 <p>保存時にログインを確認します。決済URLの通知先はこのメールアドレスです。</p>
 <p id=loginName hidden></p>
 <label>メールアドレス<input id=email type=email autocomplete=off autocapitalize=none maxlength=254 required></label>
@@ -36,21 +79,157 @@ button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b
 <p id=eyeNote role=status></p>
 <button id=save>ログインを確認して保存</button><button id=forget>保存情報を削除</button>
 <p role=status id=notice></p></details>
-<section>
-<form id=finder>
-<label for=query>クリエイター名で検索</label>
-<div><input type=search id=query autocomplete=off maxlength=60 placeholder="名前の一部でも検索できます"><button id=findButton type=submit>検索</button></div>
-<p id=findMsg role=status></p><div id=matches></div>
-</form>
-<label>クリエイターID<input id=cid inputmode=numeric placeholder="数字を入力"></label>
-<div id=profile role=status hidden></div>
-<p id=mode>約3秒ごとに公開一覧を確認し、価格にかかわらず最初の1件を確保して停止します。支払いは手動です。同じ投稿は45分間除外します。</p>
-<button id=start>監視開始・自動確保</button><button id=stop>停止を依頼</button></section>
-<p>監視中の画面更新は約30秒ごとです。停止前に送信済みの確保は取り消せません。通信が切れてもクラウド側の監視は続きます。</p>
-<button id=logout>ログアウト（監視は継続）</button></div>
+
+<section id=mailPanel hidden><h2>通知テスト</h2><p>登録済みの自分のメールにテストを送ります。確保や決済は行いません。</p><button id=testMail class=secondary>テストメールを送信</button><p id=mailResult role=status></p></section>
+<button id=logout class=secondary>ログアウト（監視は継続）</button></div>
+<div id=team hidden><details id=admin hidden><summary>利用者管理（オーナー専用）</summary>
+<p id=counts></p><p>キーの表示は発行時のみです。最終利用は管理画面からのアクセス時刻です。</p>
+<div id=issued hidden>
+<label><span id=issuedFor></span><input readonly id=newKey autocomplete=off></label>
+<button id=copyKey>キーをコピー</button><button id=doneKey>表示を閉じる</button>
+</div>
+<p role=status id=adminMsg></p><div id=members></div>
+<button id=reloadUsers>一覧を更新</button>
+</details>
+</div>
+<nav aria-label="メインメニュー"><button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3 21 10V21H15V14H9V21H3Z"/></svg>ホーム</button>
+<button data-tab="stars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 15 9 22 10 17 15 18 22 12 18 6 22 7 15 2 10 9 9Z"/></svg>お気に入り</button>
+<button data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12A9 9 0 1 0 6 5L3 8M3 3V8H8M12 7V12L16 14"/></svg>購入履歴</button>
+<button data-tab="prefs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6H9M13 6H21M3 18H13M17 18H21M9 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/></svg>設定</button>
+<button data-tab="team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4a4 4 0 1 0 .01 0M1 21v-2a7 5 0 0 1 14 0v2M16 4q7 4 0 8M18 15q5 1 4 6"/></svg>利用者</button>
+</nav></div>
 <script>
 const $=id=>document.getElementById(id);
 let api,key,timer,monitoring=false;
+
+let currentTab='home',latest=null,stars=[],recent=[],session=0,searchTimer,starBusy=false;
+const tabs=[...document.querySelectorAll('nav button')];
+function navigate(tab){
+ if(tab==='team'&&slot!==0)return;
+ currentTab=tab;
+ for(const b of tabs){
+  const active=b.dataset.tab===tab;
+  $(b.dataset.tab).hidden=!active;
+  if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+ }
+ $('statusPanel').hidden=tab!=='home';
+ if(tab==='history')updateClocks();
+ if(tab!=='prefs'){++editVersion;mask()}
+ if(tab==='prefs'){if($('account').open)fillEmail();else $('account').open=true}
+ if(tab==='team'){
+  if(!$('admin').open)$('admin').open=true;
+  else if($('issued').hidden)manage();
+ }else if(!$('issued').hidden)clearIssued();
+ if(tab==='stars')renderStars();
+ window.scrollTo(0,0);
+}
+tabs.forEach(b=>b.onclick=()=>navigate(b.dataset.tab));
+$('register').onclick=()=>navigate('prefs');
+function badge(kind,label){
+ $('badge').dataset.kind=kind;$('badge').textContent=label;
+}
+function stateBadge(s){
+ if(!s)return badge('','未接続');
+ if(s.active){
+  if(s.message.includes('再確認'))return badge('wait','↻ 自動復旧中');
+  return badge('on',s.sent||s.message.includes('処理中')?'● 処理中':'● 監視中');
+ }
+ if(/失敗|で停止|エラー|中断|無効/.test(s.message))return badge('error','! エラー停止');
+ if(!$('pay').hidden)return badge('pay','◷ 決済待ち');
+ badge('','■ 停止中');
+}
+function renderState(s,action){
+ latest=s;stars=s.favorites||[];recent=s.recent||[];
+ const first=$('privateArea').hidden;
+ $('guide').hidden=!!s.login;
+ $('controls').hidden=!s.login&&!s.active;
+ $('selection').hidden=!!s.active;
+ $('start').hidden=!!s.active||!s.login;
+ $('start').textContent=/失敗|で停止|エラー|中断/.test(s.message)?'監視を再開・自動確保':s.post?'別の投稿の監視を開始':'監視開始・自動確保';
+ $('stop').hidden=!s.active||!!s.sent;
+ $('cloud').hidden=!s.active;
+ $('mailPanel').hidden=s.slot!==0;
+ $('testMail').disabled=!s.notify||!s.verified;
+ if(!$('mailPanel').hidden&&$('testMail').disabled)$('mailResult').textContent='メール通知とログイン設定を確認してください。';
+ else if(editingAccount(action))$('mailResult').textContent='';
+ tabs.at(-1).hidden=s.slot!==0;
+ if(first)navigate('home');
+ if(action==='credentials')navigate('home');
+ if(first&&!s.active&&!$('cid').value&&s.creator&&!$('query').value){$('cid').value=s.creator;preview()}
+ $('recentPanel').hidden=!!s.active||!s.login||!recent.length;
+ if(!$('recentPanel').hidden)renderList('recent',recent);
+ if(currentTab==='stars')renderStars();
+ syncStar();
+}
+function editingAccount(action){return ['credentials','forget'].includes(action)}
+function choose(cid,info){
+ if(monitoring)return;
+ resetSearch();$('query').value='';$('cid').value=cid;
+ navigate('home');
+ if(info){
+  ++profileVersion;clearTimeout(profileTimer);
+  $('profile').hidden=false;showProfile($('profile'),cid,info);syncStar();
+ }else preview();
+ $('profile').scrollIntoView({block:'nearest'});
+}
+function renderList(id,ids){
+ const list=$(id);list.replaceChildren();
+ for(const cid of ids){
+  const b=document.createElement('button');b.className='target';b.textContent='ID '+cid;
+  b.disabled=!!latest?.active||!latest?.login;
+  b.onclick=()=>choose(cid);
+  list.append(b);
+  getProfile(cid).then(data=>{if(b.isConnected)showProfile(b,cid,data)}).catch(()=>{});
+ }
+}
+function renderStars(){
+ $('starHelp').textContent=!stars.length?'ホームでクリエイターを選び、☆ を押すと登録できます。':latest?.active?'切り替えるにはホームで監視を停止してください。':!latest?.login?'設定でアカウントを登録してください。':'タップしてホームで選択します。';
+ renderList('starList',stars);
+}
+function syncStar(){
+ const cid=$('cid').value,active=stars.includes(cid);
+ $('star').hidden=!cid||(!active&&!$('profile').querySelector('strong'));$('star').disabled=starBusy;
+ $('star').setAttribute('aria-pressed',String(active));
+ $('star').textContent=active?'★ お気に入りから削除':'☆ お気に入りに追加';
+ $('starMsg').textContent='';
+}
+$('star').onclick=async()=>{
+ const cid=$('cid').value,n=session;
+ if(!cid||starBusy)return;
+ starBusy=true;syncStar();
+ try{
+  const op=stars.includes(cid)?'remove':'add';
+  const r=await fetch(api+'/favorite?cid='+cid+'&op='+op,{method:'POST',headers:{Authorization:'Bearer '+key},redirect:'error'});
+  if(!r.ok)throw Error(r.status);
+  const data=await r.json();
+  if(n===session)stars=data.favorites;
+ }catch(e){
+  if(n===session)$('starMsg').textContent=e.message==='409'?'登録できるのは30件までです。':'更新できませんでした。';
+ }finally{
+  if(n===session){starBusy=false;const msg=$('starMsg').textContent;syncStar();$('starMsg').textContent=msg}
+ }
+};
+$('testMail').onclick=async()=>{
+ const n=session;
+ $('testMail').disabled=true;$('mailResult').textContent='送信中…';
+ try{
+  const r=await fetch(api+'/test-mail',{method:'POST',headers:{Authorization:'Bearer '+key},redirect:'error'});
+  if(n!==session)return;
+  $('mailResult').textContent=r.ok?'テストメールを送信しました。受信箱をご確認ください。':r.status===429?'1分以上あけてください。':'送信を確認できません。GASの設定とバージョンを確認してください。';
+ }catch{if(n===session)$('mailResult').textContent='通信を確認してください。'}
+ finally{if(n===session)$('testMail').disabled=!latest?.notify||!latest?.verified}
+};
+function relative(at){
+ const minutes=Math.max(0,Math.floor((Date.now()-at)/60000));
+ return minutes<1?'たった今':minutes<60?minutes+'分前':minutes<1440?Math.floor(minutes/60)+'時間前':Math.floor(minutes/1440)+'日前';
+}
+function updateClocks(){
+ for(const t of document.querySelectorAll('#holds time')){
+  const left=Math.max(0,Math.ceil((Number(t.dataset.end)-Date.now())/1000));
+  t.textContent='表示残り '+Math.floor(left/60)+'分'+String(left%60).padStart(2,'0')+'秒';
+ }
+}
+setInterval(()=>{if(currentTab==='history'&&!document.hidden)updateClocks()},1000);
 
 let serial=0;
 let profileTimer,profileVersion=0;
@@ -76,14 +255,14 @@ function preview(){
  const n=++profileVersion;
  clearTimeout(profileTimer);
  const box=$('profile');
- box.replaceChildren();box.hidden=!cid;
+ box.replaceChildren();box.hidden=!cid;syncStar();
  if(!cid)return;
  if(!/^[1-9]\d{0,9}$/.test(cid)){box.textContent='数字のIDを入力してください';return}
  box.textContent='クリエイターを確認中…';
  profileTimer=setTimeout(async()=>{
   try{
    const data=await getProfile(cid);
-   if(n===profileVersion)showProfile(box,cid,data);
+   if(n===profileVersion){showProfile(box,cid,data);syncStar()}
   }catch(e){
    if(n===profileVersion)box.textContent=e.message==='404'?'クリエイターが見つかりません':'プロフィールを取得できませんでした';
   }
@@ -91,20 +270,24 @@ function preview(){
 }
 let searchVersion=0;
 function resetSearch(){
- ++searchVersion;
+ clearTimeout(searchTimer);++searchVersion;
  $('matches').replaceChildren();
  $('findMsg').textContent='';
  $('findButton').disabled=false;
 }
-$('query').oninput=()=>{
- resetSearch();
- if($('query').value.trim()){$('cid').value='';preview()}
+$('query').oninput=e=>{
+ resetSearch();$('cid').value='';preview();
+ if(!e.isComposing&&$('query').value.trim())searchTimer=setTimeout(search,480);
 };
-$('finder').onsubmit=async event=>{
- event.preventDefault();
+$('query').oncompositionend=()=>{$('query').oninput({})};
+$('finder').onsubmit=e=>{e.preventDefault();search()};
+async function search(){
  const query=$('query').value.trim();
  if(!query||monitoring||!key||$('findButton').disabled)return;
  resetSearch();
+ const match=query.match(/^(?:https?:\/\/only-five\.jp\/creators\/)?(\d{1,10})\/?(?:[?#].*)?$/i);
+ if(match&&Number(match[1])){$('cid').value=String(Number(match[1]));preview();return}
+ if(/^https?:|^\d+$|\//i.test(query)||query.length>60){$('findMsg').textContent='名前・ID・公式プロフィールURLを確認してください。';return}
  const n=searchVersion;
  $('findButton').disabled=true;
  $('findMsg').textContent='検索中…';
@@ -120,12 +303,7 @@ $('finder').onsubmit=async event=>{
    showProfile(b,item.id,item);
    b.onclick=()=>{
     if(n!==searchVersion||monitoring)return;
-    resetSearch();$('query').value='';
-    ++profileVersion;clearTimeout(profileTimer);
-    $('cid').value=item.id;
-    $('profile').hidden=false;
-    showProfile($('profile'),item.id,item);
-    $('profile').scrollIntoView({block:'nearest'});
+    choose(item.id,item);
    };
    $('matches').append(b);
   }
@@ -159,6 +337,7 @@ function postCard(row,h){
  const title=document.createElement('strong');
  const sub=document.createElement('div');sub.className='postMeta';
  sub.textContent='投稿 '+h.post+' ・ クリエイター '+h.creator;
+ getProfile(h.creator).then(data=>{if(row.isConnected)sub.textContent=data.name+' ・ 投稿 '+h.post}).catch(()=>{});
  caption.append(title,sub);header.append(caption);row.append(header);
  cachedDetails('post:'+h.post,async()=>{
   const r=await fetch(api+'/post?id='+encodeURIComponent(h.post),{method:'POST',headers:{Authorization:'Bearer '+key},redirect:'error',cache:'no-store'});
@@ -166,6 +345,7 @@ function postCard(row,h){
   return r.json();
  }).then(data=>{
   if(!row.isConnected)return;
+  if(data.price){const price=document.createElement('b');price.textContent=data.price;caption.append(price)}
   title.textContent=data.title||'タイトルなし';
   if(data.photo?.startsWith('https://only-five.jp/uploads/post/image/'+h.post+'/')){
    const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';
@@ -180,6 +360,11 @@ function historyList(holds){
  holds=holds.filter(h=>h.until>now);
  const box=$('holds');
  box.replaceChildren();box.hidden=!holds.length;
+ $('noHistory').hidden=!!holds.length;
+ const payable=holds.find(h=>h.post===latest?.post&&/^https:\/\/checkout\.stripe\.com\//.test(h.url));
+ $('pay').hidden=!payable||!!latest?.active;
+ if(!$('pay').hidden)$('pay').href=payable.url;else $('pay').removeAttribute('href');
+ stateBadge(latest);
  if(!holds.length)return;
  // Expire links locally even when the status request fails or monitoring continues.
  expiryTimer=setTimeout(()=>historyList(holds),Math.min(...holds.map(h=>h.until))-now+50);
@@ -191,7 +376,7 @@ function historyList(holds){
   if(/^https:\/\/checkout\.stripe\.com\//.test(h.url)){
    const a=document.createElement('a');a.href=h.url;a.target='_blank';a.rel='noreferrer';a.textContent='Stripeで支払う ↗';row.append(a);
   }
-  row.append('表示期限 '+new Date(h.until).toLocaleTimeString('ja-JP'));box.append(row);
+  const clock=document.createElement('time');clock.dataset.end=h.until;row.append(clock);box.append(row);updateClocks();
  }
 }
 let revision=null,slot=null,editVersion=0,dirty=false,shownSaved=false;
@@ -270,10 +455,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){++editVers
 window.addEventListener('pagehide',wipe);
 async function run(action,body){
 let id;
-const editing=action==='credentials'||action==='forget';
+const editing=editingAccount(action);
 if(!api)return $('msg').textContent='接続設定を確認してください';
 const cid=$('cid').value.trim();
-if(action==='start'&&!/^(?!0+$)\d{1,10}$/.test(cid)){$('cid').focus();return}
+if(action==='start'&&!$('cid').value&&$('query').value.trim()){search();return}
+if(action==='start'&&!/^(?!0+$)\d{1,10}$/.test(cid)){$('findMsg').textContent='監視するクリエイターを選択してください。';$('query').focus();return}
 clearTimeout(timer);id=++serial;
 try{
 if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent=action==='credentials'?'ONLY-FIVEにログインして確認中…':'処理中…'}
@@ -307,6 +493,7 @@ if(s.active&&$('cid').value!==s.creator){$('cid').value=s.creator;preview()}
 $('cid').disabled=$('finder').hidden=!!s.active;
 if(s.active){resetSearch();$('query').value=''}
 $('stop').disabled=!s.active||s.sent===true;
+renderState(s,action);
 const holds=s.holds||[];
 historyList(holds);
 if(editing){
@@ -325,7 +512,7 @@ if(!$('settings').hidden){
 $('settings').hidden=true;$('privateArea').hidden=false;
 $('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ '+(s.notify?'決済URL通知先はログインメール':'決済メール未設定');
 statusProfile(s.creator);
-$('msg').textContent=s.message;
+$('msg').textContent=s.message==='停止中'?(s.login?'クリエイターを選んで監視を開始できます。':'まずはログイン情報を登録してください。'):s.message.replace(/^監視中 ・ /,'');
 $('start').disabled=!s.login||s.active||(!s.post&&s.until>Date.now());
 if(s.until&&!s.post)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until).toLocaleTimeString('ja-JP')+' まで表示';
 $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
@@ -337,6 +524,7 @@ else if(!s.active&&!s.post&&s.until)timer=setTimeout(()=>{$('link').hidden=true;
 if(id!==serial)return;
 if(action==='status'&&monitoring&&!document.hidden&&(!e.message.match(/^4/)||e.message==='429')){
  timer=setTimeout(()=>{if(!document.hidden)run('status')},30000);
+ badge('wait','↻ 再接続中');
  $('msg').textContent='状態を取得できません。30秒後に再確認します。';
  return;
 }
@@ -359,6 +547,9 @@ $('msg').textContent=e.message==='409'?'監視中、または旧設定の確保�
 }
 function logout(remove=true){
  if(remove){if(slot!==null)deviceCopy(slot,null).catch(()=>{});try{localStorage.removeItem(storageName)}catch{}}
+ ++session;latest=null;stars=[];recent=[];starBusy=false;
+ $('recent').replaceChildren();$('starList').replaceChildren();$('mailResult').textContent=$('counts').textContent='';
+ navigate('home');
  ++generation;clearIssued();$('admin').open=false;$('admin').hidden=true;
  $('members').replaceChildren();$('adminMsg').textContent=$('storageMsg').textContent='';
  ++serial;clearTimeout(timer);monitoring=false;key=api=null;revision=slot=null;wipe();
@@ -398,12 +589,14 @@ function renderMember(m,profiles){
   row.append(account);
   const usage=document.createElement('p');
   const recent=m.lastUse&&Date.now()-m.lastUse<120000;
-  usage.textContent=m.lastUse?(recent?'利用中（直近2分）':'使用済み')+' ・ 最終利用 '+new Date(m.lastUse).toLocaleString('ja-JP'):
+  usage.textContent=m.lastUse?(recent?'利用中（直近2分）':'使用済み')+' ・ 最終利用 '+relative(m.lastUse):
    m.used?'使用済み（時刻不明）':m.tracked?'未使用':'利用記録なし';
   const state=document.createElement('p');
   state.textContent=m.retryMessage||({watching:'監視中',stopped:'停止中',processing:'確保処理中',waiting:'監視開始待ち',delayed:'監視の更新が遅れています',unknown:'監視状態を確認できません'})[m.phase];
   if(m.empty&&m.phase==='watching')state.append(' ・ 在庫なし');
   if(m.at)state.append(' ・ 最終確認 '+new Date(m.at).toLocaleTimeString('ja-JP'));
+  if(m.lastUse)usage.title=new Date(m.lastUse).toLocaleString('ja-JP');
+  if(m.retryMessage||['delayed','unknown'].includes(m.phase))state.className='warning';
   row.append(usage,state);
   if(m.creator){
    const box=document.createElement('div');box.className='target';
@@ -412,6 +605,22 @@ function renderMember(m,profiles){
    profiles.get(m.creator).then(data=>showProfile(box,m.creator,data))
     .catch(()=>box.textContent='ID '+m.creator+' ・ プロフィール取得失敗');
   }
+ }
+ if(m.state!=='empty'){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  const alias=document.createElement('input'),note=document.createElement('textarea'),save=document.createElement('button');
+  summary.textContent=m.annotation?.alias||'管理用の名前・メモ';
+  alias.placeholder='管理用の名前';alias.maxLength=32;alias.value=m.annotation?.alias||'';
+  note.placeholder='オーナー専用メモ';note.maxLength=240;note.value=m.annotation?.note||'';
+  save.textContent='メモを保存';save.onclick=async()=>{
+   save.disabled=true;
+   try{
+    const r=await fetch(api+'/members?'+new URLSearchParams({slot:m.slot,op:'note',version:m.version||''}),{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({alias:alias.value,note:note.value}),redirect:'error'});
+    if(!r.ok)throw Error();
+    summary.textContent=alias.value.trim()||'管理用の名前・メモ';save.textContent='保存しました';
+   }catch{save.textContent='保存失敗・再試行'}finally{save.disabled=false}
+  };
+  details.append(summary,alias,note,save);row.append(details);
  }
  const add=(op,text)=>{
   const b=document.createElement('button');b.textContent=text;
@@ -430,6 +639,7 @@ async function manage(op='list',m){
  if(op==='delete'&&!confirm('利用者 '+m.slot+' のキー、保存したログイン情報、購入履歴を削除しますか？ 確保済みの商品はキャンセルされません。'))return;
  if(op==='disable'&&!confirm('利用者 '+m.slot+' のキーを無効化し、監視を停止しますか？ 送信済みの確保は取り消せません。'))return;
  const n=++generation;
+ $('counts').textContent='';
  $('adminMsg').textContent='処理中…';
  $('reloadUsers').disabled=true;
  $('members').querySelectorAll('button').forEach(b=>b.disabled=true);
@@ -450,6 +660,8 @@ async function manage(op='list',m){
   }
   const slots=await Promise.all([1,2,3,4].map(i=>request(i)));
   if(n!==generation)return;
+  const watching=slots.filter(m=>m.creator).length;
+  $('counts').textContent='利用者の監視中 '+watching+'人 ・ 通信再試行中 '+slots.filter(m=>m.retryMessage).length+'人';
   const profiles=new Map();
   $('members').replaceChildren(...slots.map(m=>renderMember(m,profiles)));
   $('adminMsg').textContent='';

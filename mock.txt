@@ -30,6 +30,7 @@ async function fake(url,options={}){
   const {payload,signature}=JSON.parse(options.body);
   const {to,url:link,post}=JSON.parse(payload);
   if(signature!==sign('sha256','t'.repeat(40)).update(payload).digest('base64'))throw Error();
+  if(post==='test'&&link===''&&to==='example@example.com')return Response.json({ok:true});
   if(post==='1'&&link.endsWith('#keep')&&to==='example@example.com'||post==='2'&&link.endsWith('#guest')&&to==='guest@example.com')
    return Response.redirect('https://script.googleusercontent.com/result',302);
   return Response.json({ok:false});

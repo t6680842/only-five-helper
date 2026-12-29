@@ -30,3 +30,9 @@ await assert.rejects(notify(env,'test@example.com,extra@example.com',url,'123'))
 await assert.rejects(notify(env,'test@example.com','https://example.com','123'));
 assert.equal(sent.length,1);
 console.log('GAS mock OK');
+
+await notify(env,'test@example.com','','test');
+assert.equal(sent.length,2);
+assert.match(sent[1][1],/通知テスト/);
+assert(!sent[1][2].includes('https://'));
+await assert.rejects(notify(env,'test@example.com',url,'test'));

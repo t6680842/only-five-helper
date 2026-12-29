@@ -16,9 +16,10 @@ function doPost(e){
     for(let i=0;i<expected.length;i++)diff|=signature.charCodeAt(i)^expected.charCodeAt(i);
     if(diff)throw Error();
     const {to,url,post,time,nonce}=JSON.parse(payload);
+    const test=post==='test'&&url==='';
     if(typeof to!=='string'||!/^[-a-zA-Z0-9._+%]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(to)||
-       typeof url!=='string'||!/^https:\/\/checkout\.stripe\.com\/(?:[\w-]+\/)?pay\/cs_(?:live|test)_[\w]+\/?(?:[?#][^\s\\]*)?$/.test(url)||
-       typeof post!=='string'||!/^\d+$/.test(post)||!Number.isSafeInteger(time)||Math.abs(Date.now()-time)>120000||
+       (!test&&(typeof url!=='string'||!/^https:\/\/checkout\.stripe\.com\/(?:[\w-]+\/)?pay\/cs_(?:live|test)_[\w]+\/?(?:[?#][^\s\\]*)?$/.test(url)||
+       typeof post!=='string'||!/^\d+$/.test(post)))||!Number.isSafeInteger(time)||Math.abs(Date.now()-time)>120000||
        typeof nonce!=='string'||!/^[-a-f0-9]{36}$/.test(nonce))throw Error();
     const lock=LockService.getScriptLock();
     lock.waitLock(3000);
@@ -27,7 +28,8 @@ function doPost(e){
       if(cache.get(nonce))throw Error();
       cache.put(nonce,'1',300);
     }finally{lock.releaseLock()}
-    MailApp.sendEmail(to,'ONLY-FIVE 投稿 '+post+' の決済URL',
+    if(test)MailApp.sendEmail(to,'ONLY-FIVE-HELPER 通知テスト','通知の設定を確認しました。これはテストメールです。注文や決済は行われていません。');
+    else MailApp.sendEmail(to,'ONLY-FIVE 投稿 '+post+' の決済URL',
       '支払いはまだ完了していません。商品・金額・期限を確認のうえ、手動で決済してください。\n\n'+url+'\n\nこのリンクは他の人に共有しないでください。');
     ok=true;
   }catch{}
