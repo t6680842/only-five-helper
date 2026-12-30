@@ -4,6 +4,11 @@ import {Buffer} from 'node:buffer';
 import {seal,unlock} from './credentials.js';
 import {checkout,verifyLogin} from './checkout.js';
 import {configured,notify} from './gas.js';
+const RESUME_DELAY=40*60*1000;
+function excludeUntil(h){return h.retryAt??h.until}
+function watching(creator,holds,repeat){
+ return {holds,id:crypto.randomUUID(),creator,repeat,auto:true,active:true,url:'',message:'監視中'};
+}
 const site='https://only-five.jp';
 // A replacement guest key must never inherit the previous user's data.
 function users(env){
@@ -182,6 +187,7 @@ export class Watch{
   const used=!!(lastUse||job||saved);
   if(!job?.active||!job.auto)return {...identity,lastUse,used,phase:'stopped'};
   const result={...identity,lastUse,used,creator:job.creator,phase:'processing'};
+  if(job.resumeAt)return {...result,phase:"cooldown",resumeAt:job.resumeAt};
   if(job.sent||job.pending||job.message.includes('ログイン中'))return result;
   try{
    const {at,joined,empty,retry}=await this.schedule('status',job);
@@ -237,7 +243,9 @@ export class Watch{
    }else{
     member.enabled=op==='enable';member.version=crypto.randomUUID();
     this.kv.put('member',member);
+    if(!member.enabled&&s.active&&s.sent){s.repeat=false;this.save(s)}
     if(!member.enabled&&s.active&&!s.sent){
+     delete s.resumeAt;
      s.active=false;delete s.pending;s.message='キー無効のため監視停止';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
     }
    }
@@ -250,7 +258,7 @@ export class Watch{
  }
  async schedule(op,s){
   const stub=this.env.WATCH.get(schedulerId(this.env));
-  const excluded=s.holds.map(({post,until})=>({post,until}));
+  const excluded=s.holds.map(h=>({post:h.post,until:excludeUntil(h)}));
   const r=await stub.fetch('https://internal/schedule',{method:'POST',
    body:JSON.stringify({op,user:this.id,id:s.id,creator:s.creator,excluded})});
   if(!r.ok)throw Error();
@@ -259,7 +267,7 @@ export class Watch{
  async hit(req){
   const {id,creator,stock}=await req.json();
   const s=this.read();
-  if(s.active&&s.id===id&&s.creator===creator&&!s.sent&&!s.pending){
+  if(s.active&&!s.resumeAt&&s.id===id&&s.creator===creator&&!s.sent&&!s.pending){
    // Queue checkout locally so a slow login cannot stall other users' scans.
    s.pending=stock;
    s.message=stock.error?'在庫確認でエラー':'在庫あり ・ 処理中';
@@ -283,14 +291,14 @@ export class Watch{
  }
  save(s){
   if(s.sent&&s.post&&s.until){
-   const h=s.holds.find(h=>h.post===s.post);
+   const h=s.holds.find(h=>h.id?h.id===s.id:h.post===s.post&&h.until===s.until);
    if(h)Object.assign(h,{url:s.url,message:s.message});
   }
   this.kv.put('job',s);
  }
  async cleanup(s){
-  const next=s.holds[0]?.until||s.until;
-  if(next)await this.store.setAlarm(next);
+  const next=Math.min(s.holds[0]?.until??Infinity,s.until??Infinity,s.resumeAt??Infinity);
+  if(Number.isFinite(next))await this.store.setAlarm(next);
   else await this.store.deleteAlarm();
  }
  async fetch(req){
@@ -381,13 +389,17 @@ export class Watch{
    const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
    if(!/^[0-9]{1,10}$/.test(creator||'')||!auto||!this.hasLogin())return new Response(null,{status:400});
    this.kv.put('recent',[creator,...(this.kv.get('recent')||[]).filter(id=>id!==creator)].slice(0,5));
-   s={holds:s.holds,id:crypto.randomUUID(),creator,auto,active:true,url:'',message:'監視中'};
+   s=watching(creator,s.holds,p.get('repeat')==='true');
    this.save(s);await this.store.setAlarm(Date.now());
+  }else if(pathname==='/stop'&&s.active&&s.sent){
+   // A submitted checkout cannot be recalled, but its next cycle can be cancelled.
+   s.repeat=false;this.save(s);
   }else if(pathname==='/stop'&&s.active&&!s.sent){
+   delete s.resumeAt;
    s.active=false;delete s.pending;s.message='停止中';this.save(s);await this.cleanup(s);await this.schedule('leave',s);
   }
   let at,empty,retry;
-  if(pathname==='/status'&&s.active&&!s.pending&&!s.sent){
+  if(pathname==='/status'&&s.active&&!s.resumeAt&&!s.pending&&!s.sent){
    try{({at,empty,retry}=await this.schedule('status',s))}catch{}
   }
   if(!this.user(req))return denied();
@@ -406,15 +418,24 @@ export class Watch{
  }
  async alarm(){
   if(this.id===schedulerId(this.env).toString())return this.scheduler().tick();
-  const s=this.read(),e=this.env;
+  let s=this.read();
+  const e=this.env;
   if(!s.active)return this.cleanup(s);
   if(!s.auto){
    s.active=false;s.message='旧監視を停止しました';this.save(s);return this.cleanup(s);
   }
   const user=this.user();
-  if(!user){s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return this.cleanup(s)}
+  if(!user){delete s.resumeAt;s.active=false;s.url='';s.message='キー無効のため監視停止';this.save(s);return this.cleanup(s)}
+  if(s.resumeAt){
+   if(!this.hasLogin()||!s.repeat){
+    delete s.resumeAt;s.active=false;s.message='監視停止 ・ ログイン設定を確認';this.save(s);return this.cleanup(s);
+   }
+   if(Date.now()<s.resumeAt)return this.cleanup(s);
+   s=watching(s.creator,s.holds,true);
+   this.save(s);
+  }
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
-  let step='在庫確認',recipient;
+  let step='在庫確認',recipient,resumeAt;
   try{
    if(s.sent){s.active=false;s.message='前の処理が中断されました。公式履歴を確認';this.save(s);await this.cleanup(s);return}
    if(!s.pending){
@@ -437,7 +458,7 @@ export class Watch{
     s.active=false;this.save(s);await this.cleanup(s);return;
    }
    const urls=stock.urls||[stock.url].filter(Boolean);
-   s.url=urls.find(url=>!s.holds.some(h=>h.post===url.split('/').pop()))||'';
+   s.url=urls.find(url=>!s.holds.some(h=>excludeUntil(h)>Date.now()&&h.post===url.split('/').pop()))||'';
    if(!current())return;
    if(!s.url){this.save(s);await this.store.setAlarm(Date.now());return}
    s.message='在庫あり ・ '+urls.length+'件';
@@ -451,10 +472,14 @@ export class Watch{
     const payment=await checkout(account,s.url,async()=>{
      if(!current())return false;
      s.post=s.url.split('/').pop();s.sent=true;s.until=Date.now()+45*60000;s.url='';s.message='確保処理を開始。停止不可';
-     s.holds.push({post:s.post,creator:s.creator,until:s.until});
+     s.holds.push({id:s.id,post:s.post,creator:s.creator,until:s.until});
      this.save(s);await this.store.setAlarm(s.holds[0].until);await this.store.sync();return true;
     },name=>{step=name});
     if(!payment)return;
+    if(s.repeat){
+     resumeAt=Date.now()+RESUME_DELAY;
+     s.holds.find(h=>h.id===s.id).retryAt=resumeAt;
+    }
     recipient=account.OF_LOGIN;
     s.url=payment;s.message='決済URL取得。支払いは未完了です。期限は公式画面で確認してください';
    }
@@ -462,6 +487,7 @@ export class Watch{
    s.message=error.message==='rate-limit'?'アクセス制限（429）のため監視停止':step+'で停止。'+(s.sent?'確保済みの可能性あり。公式履歴を確認':'設定・ログイン・通信を確認');
   }
   if(!current())return;
+  if(!this.read().repeat)s.repeat=false;
   if(configured(e)&&recipient){
    this.save(s);
    try{
@@ -469,7 +495,14 @@ export class Watch{
     s.message+=' ・ メール送信済み';
    }catch{s.message+=' ・ メール送信を確認できません'}
   }
+  if(!current())return;
+  const again=resumeAt&&this.read().repeat&&this.user();
   s.active=false;this.save(s);
+  if(again){
+   // History is kept for 45 minutes, independently of the next scan.
+   s.active=true;s.sent=false;s.resumeAt=resumeAt;
+   this.save(s);
+  }
   await this.cleanup(this.read());
  }
 }

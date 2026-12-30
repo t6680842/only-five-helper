@@ -25,7 +25,7 @@ button,input{font-size:16px;min-height:46px}button{border:0;padding:12px}button:
 .secondary,#stop,#forget,#doneKey,#reloadUsers,#members button+button{border:1px solid #b8d4cc;background:white;color:#126053}
 #stop,#forget{color:#a13727;border-color:#eccbc1}
 #query{padding:10px}#finder label,summary{font-weight:700}#mode,#cloud,#identity,#history>p,#starHelp,#team p,#prefs p{color:#496861;font-size:14px}
-#star{margin:0 0 6px}#star[aria-pressed=true]{background:#fff6dc;color:#77500d;border-color:#f7db97}
+#resume{background:#e8f3ff;color:#174772;border-radius:12px;padding:12px;font-weight:600;margin:0 0 14px}#star{margin:0 0 6px}#star[aria-pressed=true]{background:#fff6dc;color:#77500d;border-color:#f7db97}
 #starMsg:empty,#notice:empty,#storageMsg:empty,#eyeNote:empty{display:none}
 #pay,#holds a{display:block;text-align:center;background:#087462;border-radius:12px;color:white;text-decoration:none;font-weight:700;margin-top:14px;padding:13px}
 #pay{background:#dcfff1;color:#075542}#holds time{font-weight:600;color:#87551a}
@@ -60,8 +60,8 @@ nav [aria-current=page]{background:#e6f6ef;color:#00624e}
 <div id=profile role=status hidden></div>
 <button id=star class=secondary hidden></button>
 <p id=starMsg role=status></p>
-<p id=mode>約3秒ごとに公開一覧を確認し、価格を問わず最初の1件を確保して停止します。支払いは手動です。同じ投稿は45分間除外します。</p></div>
-<button id=start>監視開始・自動確保</button><button id=stop>監視停止</button>
+<p id=mode>約3秒ごとに確認し、価格を問わず1件を自動確保します。停止するまで、確保の40分後に同じ投稿も含めて再開します。支払いは手動です。</p></div>
+<p id=resume role=status hidden></p><button id=start>監視開始・自動確保</button><button id=stop>監視停止</button>
 <p id=cloud>画面を閉じても監視は続きます。送信済みの確保は取り消せません。</p></section>
 <section id=recentPanel hidden><h2>最近の監視先</h2><div id=recent></div></section>
 </div>
@@ -130,6 +130,7 @@ function badge(kind,label){
 }
 function stateBadge(s){
  if(!s)return badge('','未接続');
+ if(s.resumeAt)return badge('pay','◷ 再開待ち');
  if(s.active){
   if(s.message.includes('再確認'))return badge('wait','↻ 自動復旧中');
   return badge('on',s.sent||s.message.includes('処理中')?'● 処理中':'● 監視中');
@@ -138,6 +139,9 @@ function stateBadge(s){
  if(!$('pay').hidden)return badge('pay','◷ 決済待ち');
  badge('','■ 停止中');
 }
+function resumeText(at){
+ return new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間）に自動再開予定';
+}
 function renderState(s,action){
  latest=s;stars=s.favorites||[];recent=s.recent||[];
  const first=$('privateArea').hidden;
@@ -145,8 +149,12 @@ function renderState(s,action){
  $('controls').hidden=!s.login&&!s.active;
  $('selection').hidden=!!s.active;
  $('start').hidden=!!s.active||!s.login;
- $('start').textContent=/失敗|で停止|エラー|中断/.test(s.message)?'監視を再開・自動確保':s.post?'別の投稿の監視を開始':'監視開始・自動確保';
- $('stop').hidden=!s.active||!!s.sent;
+ $('start').textContent=/失敗|で停止|エラー|中断/.test(s.message)?'監視を再開・自動確保':'監視開始・自動確保';
+ $('stop').hidden=!s.active||(s.sent&&!s.repeat);
+ $('stop').textContent=s.resumeAt?'監視停止・自動再開を取り消す':s.sent?'次回の自動再開を取り消す':'監視停止';
+ $('resume').hidden=!s.resumeAt;
+ $('resume').textContent=s.resumeAt?resumeText(s.resumeAt)+'。同じ投稿も対象です。':'';
+ $('cloud').textContent=s.sent&&!s.repeat?'自動再開なし。進行中の確保は取り消せません。':'画面を閉じても監視は続きます。送信済みの確保は取り消せません。';
  $('cloud').hidden=!s.active;
  $('mailPanel').hidden=s.slot!==0;
  $('testMail').disabled=!s.notify||!s.verified;
@@ -361,8 +369,8 @@ function historyList(holds){
  const box=$('holds');
  box.replaceChildren();box.hidden=!holds.length;
  $('noHistory').hidden=!!holds.length;
- const payable=holds.find(h=>h.post===latest?.post&&/^https:\/\/checkout\.stripe\.com\//.test(h.url));
- $('pay').hidden=!payable||!!latest?.active;
+ const payable=holds.find(h=>(h.id?h.id===latest?.id:h.post===latest?.post)&&/^https:\/\/checkout\.stripe\.com\//.test(h.url));
+ $('pay').hidden=!payable||(latest?.active&&!latest.resumeAt);
  if(!$('pay').hidden)$('pay').href=payable.url;else $('pay').removeAttribute('href');
  stateBadge(latest);
  if(!holds.length)return;
@@ -463,7 +471,7 @@ if(action==='start'&&!/^(?!0+$)\d{1,10}$/.test(cid)){$('findMsg').textContent='�
 clearTimeout(timer);id=++serial;
 try{
 if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent=action==='credentials'?'ONLY-FIVEにログインして確認中…':'処理中…'}
-const r=await fetch(api+'/'+action+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto=true':''),{method:'POST',body,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
+const r=await fetch(api+'/'+action+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto=true&repeat=true':''),{method:'POST',body,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
 if(!r.ok)throw Error(r.status);
 const s=await r.json();
 if(id!==serial)return;
@@ -492,7 +500,7 @@ $('forget').disabled=s.active||!s.login;
 if(s.active&&$('cid').value!==s.creator){$('cid').value=s.creator;preview()}
 $('cid').disabled=$('finder').hidden=!!s.active;
 if(s.active){resetSearch();$('query').value=''}
-$('stop').disabled=!s.active||s.sent===true;
+$('stop').disabled=!s.active||(s.sent&&!s.repeat);
 renderState(s,action);
 const holds=s.holds||[];
 historyList(holds);
@@ -518,7 +526,7 @@ if(s.until&&!s.post)$('msg').textContent+=' ・ 画面のリンクは '+new Date
 $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
 $('link').hidden=!!s.post||!/^https:\/\/(?:only-five\.jp|checkout\.stripe\.com)\//.test(s.url);
 $('link').href=$('link').hidden?'':s.url;
-clearTimeout(timer);monitoring=s.active;if(s.active&&!document.hidden)timer=setTimeout(()=>{if(!document.hidden)run('status')},action==='start'?4000:30000);
+clearTimeout(timer);monitoring=s.active;if(s.active&&!document.hidden)timer=setTimeout(()=>{if(!document.hidden)run('status')},s.resumeAt?Math.min(30000,Math.max(3000,s.resumeAt-Date.now()+1500)):action==='start'?4000:30000);
 else if(!s.active&&!s.post&&s.until)timer=setTimeout(()=>{$('link').hidden=true;$('link').removeAttribute('href');run('status')},Math.max(0,s.until-Date.now()+500))
 }catch(e){
 if(id!==serial)return;
@@ -593,6 +601,7 @@ function renderMember(m,profiles){
    m.used?'使用済み（時刻不明）':m.tracked?'未使用':'利用記録なし';
   const state=document.createElement('p');
   state.textContent=m.retryMessage||({watching:'監視中',stopped:'停止中',processing:'確保処理中',waiting:'監視開始待ち',delayed:'監視の更新が遅れています',unknown:'監視状態を確認できません'})[m.phase];
+  if(m.phase==='cooldown')state.textContent='再開待ち ・ '+resumeText(m.resumeAt);
   if(m.empty&&m.phase==='watching')state.append(' ・ 在庫なし');
   if(m.at)state.append(' ・ 最終確認 '+new Date(m.at).toLocaleTimeString('ja-JP'));
   if(m.lastUse)usage.title=new Date(m.lastUse).toLocaleString('ja-JP');
@@ -660,8 +669,8 @@ async function manage(op='list',m){
   }
   const slots=await Promise.all([1,2,3,4].map(i=>request(i)));
   if(n!==generation)return;
-  const watching=slots.filter(m=>m.creator).length;
-  $('counts').textContent='利用者の監視中 '+watching+'人 ・ 通信再試行中 '+slots.filter(m=>m.retryMessage).length+'人';
+  const watching=slots.filter(m=>m.creator&&!m.resumeAt).length;
+  $('counts').textContent='利用者の監視中 '+watching+'人 ・ 再開待ち '+slots.filter(m=>m.resumeAt).length+'人 ・ 通信再試行中 '+slots.filter(m=>m.retryMessage).length+'人';
   const profiles=new Map();
   $('members').replaceChildren(...slots.map(m=>renderMember(m,profiles)));
   $('adminMsg').textContent='';

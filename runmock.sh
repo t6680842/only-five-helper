@@ -5,6 +5,9 @@ export HOME=/tmp WRANGLER_SEND_METRICS=false
 sed 's/await fetch(/await fake(/g' gas.js > testgas.js
 cat mock.txt >> testgas.js
 sed "s@./gas.js@./testgas.js@;s@./checkout.js@./testcheckout.js@;s/await fetch(/await fake(/g" worker.js > mock.js
+# Only the local Worker uses an accelerated cooldown.
+grep -Fq 'const RESUME_DELAY=40*60*1000;' worker.js
+sed -i 's/const RESUME_DELAY=40\*60\*1000;/const RESUME_DELAY=5000;/' mock.js
 cat mock.txt >> mock.js
 sed 's/await fetch(/await fake(/g' checkout.js > testcheckout.js
 cat mock.txt >> testcheckout.js
@@ -173,4 +176,31 @@ assert.equal((await statusOf(fresh.issued)).login,null);
 assert.equal((await statusOf(fresh.issued)).holds.length,0);
 assert.equal((await call('status',k)).status,403);
 console.log('Guest management OK');
+const testKey=fresh.issued;
+assert.equal((await save(testKey,'guest@example.com')).status,200);
+assert.equal((await call('start?cid=106&auto=true&repeat=true',testKey)).status,200);
+async function cooldown(n){
+ for(let i=0;i<60;i++){
+  const job=await statusOf(testKey);
+  if(job.holds.length===n&&job.resumeAt)return job;
+  await new Promise(r=>setTimeout(r,250));
+ }
+ throw Error('no cooldown');
+}
+const one=await cooldown(1);
+assert(one.active&&!one.sent&&one.resumeAt>Date.now());
+assert.equal((await (await member()).json()).phase,'cooldown');
+assert.equal((await call('start?cid=106&auto=true&repeat=true',testKey)).status,409);
+const two=await cooldown(2);
+assert.deepEqual(two.holds.map(h=>h.post),['2','2']);
+assert.notEqual(two.holds[0].id,two.holds[1].id);
+assert.deepEqual(one.holds[0],two.holds[0]);
+assert(two.holds[1].until-45*60000>=one.resumeAt);
+assert(two.holds.every(h=>h.url.endsWith('#guest')));
+await call('stop',testKey);
+await new Promise(r=>setTimeout(r,6500));
+const halted=await statusOf(testKey);
+assert(!halted.active&&!halted.resumeAt);
+assert.deepEqual(halted.holds,two.holds);
+console.log('Automatic same-post restart, independent history and cancellation OK');
 JS
