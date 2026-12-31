@@ -11,8 +11,9 @@ function watching(creator,holds,repeat){
 }
 const site='https://only-five.jp';
 // A replacement guest key must never inherit the previous user's data.
+const guestSlots=[1,2,3,4,5];
 function users(env){
- const slots=[0,1,2,3,4].map(i=>({
+ const slots=[0,...guestSlots].map(i=>({
   i,key:i?env['FRIEND_KEY_'+i]:env.CONTROL_KEY
  }));
  return slots.filter(({key})=>typeof key==='string'&&key.length>=32&&
@@ -39,9 +40,9 @@ export default {
   if(req.method==='OPTIONS')return new Response(null,{headers});
   const user=authorized(req,env);
   const admin=url.pathname==='/members'&&user?.i===0;
-  const guest=/^Bearer OFH([1-4])-[a-f0-9]{64}$/.exec(req.headers.get('Authorization')||'');
+  const guest=/^Bearer OFH([1-5])-[a-f0-9]{64}$/.exec(req.headers.get('Authorization')||'');
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
-  const managed=Number.isInteger(slot)&&slot>=1&&slot<=4;
+  const managed=guestSlots.includes(slot);
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
   if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/search','/post','/favorite','/test-mail'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
@@ -159,7 +160,7 @@ function retryMessage({code,count,at,next}){
 export class Watch{
  constructor(ctx,env){this.id=ctx.id.toString();this.store=ctx.storage;this.kv=ctx.storage.kv;this.env=env}
  managedSlot(){
-  return [1,2,3,4].find(i=>managedId(this.env,i).toString()===this.id);
+  return guestSlots.find(i=>managedId(this.env,i).toString()===this.id);
  }
  user(req){
   const fixed=users(this.env).find(u=>u.id.toString()===this.id);
@@ -277,7 +278,13 @@ export class Watch{
   return new Response(null,{status:204});
  }
  read(){
-  const s=this.kv.get('job')||{active:false,message:'停止中',url:''};
+  let s=this.kv.get('job');
+  // Old versions could retain checkout links after credentials were removed.
+  if(s&&!s.active&&this.kv.get('credentials')===false){
+   this.kv.delete('job');
+   s=null;
+  }
+  if(!s)return {active:false,message:'停止中',url:'',holds:[]};
   const now=Date.now();
   const holds=(s.holds||[]).filter(h=>h.until>now);
   const changed=holds.length!==(s.holds||[]).length;
@@ -382,6 +389,10 @@ export class Watch{
    if(this.read().active)return new Response(null,{status:409});
    if(!this.user(req))return denied();
    this.kv.put('credentials',record||false);
+   if(pathname==='/forget'){
+    this.kv.delete('job');
+    await this.store.deleteAlarm();
+   }
   }
   let s=this.read();
   if(pathname==='/start'){
