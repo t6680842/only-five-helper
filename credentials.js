@@ -21,3 +21,15 @@ export async function unlock(record,env){
  const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv},await derive(env.CONTROL_KEY,salt),data);
  return JSON.parse(new TextDecoder().decode(bytes));
 }
+
+// Opaque routing key for the shared alarm. Never put the original URL in status responses.
+export async function sealLink(url,secret){
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},await derive('limited:'+secret,salt),encoder.encode(url));
+ return 'link:'+btoa(String.fromCharCode(...salt,...iv,...new Uint8Array(cipher)));
+}
+export async function openLink(route,secret){
+ const bytes=Uint8Array.from(atob(route.slice(5)),c=>c.charCodeAt(0));
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},await derive('limited:'+secret,bytes.slice(0,16)),bytes.slice(28));
+ return new TextDecoder().decode(plain);
+}

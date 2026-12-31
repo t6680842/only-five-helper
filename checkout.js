@@ -1,3 +1,4 @@
+import {readLimited} from './limited.js';
 import { CookieJar } from 'tough-cookie';
 const site='https://only-five.jp';
 function check(ok){if(!ok)throw Error('unexpected response')}
@@ -78,12 +79,21 @@ export async function verifyLogin(account){
   return {displayName:name,nameStatus:'ok'};
  }catch{return {nameStatus:'マイページの通信エラー'}}
 }
-export async function checkout(env,post,begin,stage){
+export async function checkout(env,post,begin,stage,limited){
  check(/^https:\/\/only-five\.jp\/posts\/\d+$/.test(post));
  const shop=await signIn(env,stage);
+ let target=post+'/charge_confirmation';
+ if(limited){
+  stage('限定投稿の再確認');
+  check(limited.post===post);
+  const {info,target:official}=await readLimited(await shop(limited.url),limited);
+  check(info.creator===limited.creator);
+  if(!info.available)return null;
+  check(official);
+  target=official;
+ }
  if(!await begin())return;
  stage('購入確認');
- const target=post+'/charge_confirmation';
  const confirm=await shop(target);
  check(confirm.status===200);
  let token='',label='',count=0,script='',keys=[];

@@ -1,7 +1,8 @@
+import {readLimited,parseLimited} from './limited.js';
 import {Scheduler,schedulerId,RENEW} from './scheduler.js';
 import {createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-import {seal,unlock} from './credentials.js';
+import {seal,unlock,sealLink,openLink} from './credentials.js';
 import {checkout,verifyLogin} from './checkout.js';
 import {configured,notify} from './gas.js';
 const RESUME_DELAY=40*60*1000;
@@ -44,7 +45,7 @@ export default {
   const slot=Number(admin?url.searchParams.get('slot'):guest?.[1]);
   const managed=guestSlots.includes(slot);
   const id=admin?(managed&&managedId(env,slot)):user?.id||(managed&&managedId(env,slot));
-  if(!id||req.method!=='POST'||(!admin&&!['/start','/stop','/credentials','/forget','/status','/profile','/account','/search','/post','/favorite','/test-mail'].includes(url.pathname)))
+  if(!id||req.method!=='POST'||(!admin&&!['/start','/start-limited','/stop','/credentials','/forget','/status','/profile','/account','/search','/post','/favorite','/test-mail','/limited'].includes(url.pathname)))
    return new Response(null,{headers,status:403});
   const r=await env.WATCH.get(id).fetch(req);
   return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':'application/json'}});
@@ -114,6 +115,17 @@ async function profile(cid){
   }}).transform(r).text();
  if(!name.trim())return new Response(null,{status:404});
  return Response.json({name:name.trim(),photo});
+}
+async function inspectLink(link){
+ const signal=AbortSignal.timeout(15000);
+ try{
+  const page=await fetch(link.url,{redirect:'manual',cache:'no-store',signal});
+  return (await readLimited(page,link)).info;
+ }catch(e){
+  if(signal.aborted)throw Error('timeout');
+  if(e instanceof TypeError)throw Error('network');
+  throw e;
+ }
 }
 async function scan(cid){
  const signal=AbortSignal.timeout(15000);
@@ -255,20 +267,25 @@ export class Watch{
    ...(member&&op==='list'?{tracked:!!member.issuedAt,...await this.activity()}:{})});
  }
  scheduler(){
-  return this.shared??=new Scheduler(this.store,this.env,scan);
+  return this.shared??=new Scheduler(this.store,this.env,async route=>{
+   if(!route.startsWith('link:'))return scan(route);
+   const link=parseLimited(await openLink(route,this.env.CONTROL_KEY));
+   const info=await inspectLink(link);
+   return info.available?[link.post]:[];
+  });
  }
  async schedule(op,s){
   const stub=this.env.WATCH.get(schedulerId(this.env));
   const excluded=s.holds.map(h=>({post:h.post,until:excludeUntil(h)}));
   const r=await stub.fetch('https://internal/schedule',{method:'POST',
-   body:JSON.stringify({op,user:this.id,id:s.id,creator:s.creator,excluded})});
+   body:JSON.stringify({op,user:this.id,id:s.id,creator:s.route||s.creator,excluded})});
   if(!r.ok)throw Error();
   return r.json();
  }
  async hit(req){
   const {id,creator,stock}=await req.json();
   const s=this.read();
-  if(s.active&&!s.resumeAt&&s.id===id&&s.creator===creator&&!s.sent&&!s.pending){
+  if(s.active&&!s.resumeAt&&s.id===id&&(s.route||s.creator)===creator&&!s.sent&&!s.pending){
    // Queue checkout locally so a slow login cannot stall other users' scans.
    s.pending=stock;
    s.message=stock.error?'在庫確認でエラー':'在庫あり ・ 処理中';
@@ -301,7 +318,9 @@ export class Watch{
    const h=s.holds.find(h=>h.id?h.id===s.id:h.post===s.post&&h.until===s.until);
    if(h)Object.assign(h,{url:s.url,message:s.message});
   }
-  this.kv.put('job',s);
+  const stored={...s};
+  if(!stored.active){delete stored.route;if(stored.limited)stored.limited={id:s.limited.id}}
+  this.kv.put('job',stored);
  }
  async cleanup(s){
   const next=Math.min(s.holds[0]?.until??Infinity,s.until??Infinity,s.resumeAt??Infinity);
@@ -363,10 +382,23 @@ export class Watch{
     }finally{this.verifying=false}
    }
   }
+  let limited,route;
+  if(pathname==='/limited'||pathname==='/start-limited'){
+   if(Number(req.headers.get('Content-Length'))>512)return new Response(null,{status:400});
+   const link=parseLimited((await req.json().catch(()=>null))?.url);
+   if(!link||!this.hasLogin())return new Response(null,{status:400});
+   try{
+    limited=await inspectLink(link);
+    if(pathname==='/start-limited')route=await sealLink(link.url,this.env.CONTROL_KEY);
+   }catch(e){return new Response(null,{status:e.message==='rate-limit'?429:422})}
+   if(!this.user(req))return denied();
+   if(pathname==='/limited')return Response.json(limited);
+  }
   if(pathname==='/post'){
    const post=p.get('id');
    if(!/^\d+$/.test(post)||!this.read().holds.some(h=>h.post===post))return denied();
-   return postDetails(post);
+   const details=this.read().holds.find(h=>h.post===post&&h.details)?.details;
+   return details?Response.json(details):postDetails(post);
   }
   if(pathname==='/search')return searchCreators(req);
   if(pathname==='/profile')return profile(p.get('cid'));
@@ -395,12 +427,14 @@ export class Watch{
    }
   }
   let s=this.read();
-  if(pathname==='/start'){
+  if(pathname==='/start'||pathname==='/start-limited'){
    if(this.verifying||s.active||(!s.post&&s.until>Date.now()))return new Response(null,{status:409});
    const creator=(p.get('cid')||'').replace(/^0+/,''),auto=p.get('auto')==='true';
    if(!/^[0-9]{1,10}$/.test(creator||'')||!auto||!this.hasLogin())return new Response(null,{status:400});
-   this.kv.put('recent',[creator,...(this.kv.get('recent')||[]).filter(id=>id!==creator)].slice(0,5));
+   if(limited&&limited.creator!==creator)return conflict();
+   if(!limited)this.kv.put('recent',[creator,...(this.kv.get('recent')||[]).filter(id=>id!==creator)].slice(0,5));
    s=watching(creator,s.holds,p.get('repeat')==='true');
+   if(limited)Object.assign(s,{limited,route});
    this.save(s);await this.store.setAlarm(Date.now());
   }else if(pathname==='/stop'&&s.active&&s.sent){
    // A submitted checkout cannot be recalled, but its next cycle can be cancelled.
@@ -415,7 +449,7 @@ export class Watch{
   }
   if(!this.user(req))return denied();
   const view=this.read();
-  delete view.pending;
+  delete view.pending;delete view.route;
   if(view.active&&view.id===s.id&&retry&&view.message==='監視中')view.message=retryMessage(retry);
   if(view.active&&view.id===s.id&&at&&view.message==='監視中')
    view.message+=(empty?' ・ 在庫なし':'')+' ・ 最終確認 '+new Date(at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
@@ -442,7 +476,7 @@ export class Watch{
     delete s.resumeAt;s.active=false;s.message='監視停止 ・ ログイン設定を確認';this.save(s);return this.cleanup(s);
    }
    if(Date.now()<s.resumeAt)return this.cleanup(s);
-   s=watching(s.creator,s.holds,true);
+   s={...watching(s.creator,s.holds,true),limited:s.limited,route:s.route};
    this.save(s);
   }
   const current=()=>{const j=this.read();return j.active&&j.id===s.id};
@@ -480,12 +514,21 @@ export class Watch{
     if(user.i&&!record)throw Error();
     const account=await unlock(record,user.i?{CONTROL_KEY:user.key}:e);
     if(!current())return;
+    let link;
+    if(s.limited){
+     link=parseLimited(await openLink(s.route,e.CONTROL_KEY));
+     if(!link||link.post!==s.url||link.id!==s.limited.id)throw Error();
+     link.creator=s.creator;
+    }
     const payment=await checkout(account,s.url,async()=>{
      if(!current())return false;
      s.post=s.url.split('/').pop();s.sent=true;s.until=Date.now()+45*60000;s.url='';s.message='確保処理を開始。停止不可';
-     s.holds.push({id:s.id,post:s.post,creator:s.creator,until:s.until});
+     s.holds.push({id:s.id,details:s.limited,post:s.post,creator:s.creator,until:s.until});
      this.save(s);await this.store.setAlarm(s.holds[0].until);await this.store.sync();return true;
-    },name=>{step=name});
+    },name=>{step=name},link);
+    if(payment===null&&current()){
+     s.url='';s.message='監視中';this.save(s);await this.store.setAlarm(Date.now());return;
+    }
     if(!payment)return;
     if(s.repeat){
      resumeAt=Date.now()+RESUME_DELAY;

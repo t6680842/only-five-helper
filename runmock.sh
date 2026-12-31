@@ -216,6 +216,29 @@ assert.equal((await call('post?id=2',testKey)).status,403);
 assert.equal((await save(testKey,'example@example.com')).status,200);
 assert.deepEqual((await statusOf(testKey)).holds,[]);
 assert.equal((await statusOf(b)).holds.length,1);
+const limitedCall=(url,start=false)=>fetch('http://localhost:8791/'+(start?'start-limited?auto=true&repeat=true&cid=106':'limited'),{method:'POST',body:JSON.stringify({url}),headers:{'Content-Type':'application/json',Authorization:'Bearer '+testKey}});
+const prefix='https://only-five.jp/posts/';
+for(const url of ['https://other.example/posts/1?t=demoSecret',prefix+'1',prefix+'1?t=a&t=b',prefix+'../1?t=a']){
+ assert.equal((await limitedCall(url)).status,400);
+}
+assert.equal((await limitedCall(prefix+'1?t=emptySecret',true)).status,200);
+await new Promise(r=>setTimeout(r,4300));
+const sold=await statusOf(testKey);
+assert(sold.active&&sold.message.includes('在庫なし')&&!sold.holds.length);
+assert(!JSON.stringify(sold).includes('emptySecret'));
+await call('stop',testKey);
+const preview=await (await limitedCall(prefix+'2?t=demoSecret')).json();
+assert(preview.available&&preview.creator==='106'&&preview.title==='リンク専用テスト');
+assert.equal((await limitedCall(prefix+'2?t=demoSecret',true)).status,200);
+const restricted=await cooldown(1);
+assert.equal(restricted.holds[0].post,'2');
+assert(!restricted.route&&!JSON.stringify(restricted).includes('demoSecret'));
+assert.equal((await (await call('post?id=2',testKey)).json()).title,preview.title);
+assert(!JSON.stringify(await (await member()).json()).includes('demoSecret'));
+const nextLink=await cooldown(2);
+assert.equal(nextLink.holds[1].post,'2');
+await call('stop',testKey);
+console.log('Limited post scope, sold-out, checkout, privacy and resume OK');
 console.log('Fifth slot, deletion and re-registration OK');
 console.log('Automatic same-post restart, independent history and cancellation OK');
 JS

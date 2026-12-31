@@ -1,5 +1,5 @@
 <!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>ONLY-FIVE-HELPER</title>
-<meta name="application-version" content="sync-guest5">
+<meta name="application-version" content="limited-posts">
 <style>
 body{margin:auto;max-width:460px;background:#eef4f1;color:#153d39;font:16px/1.7 system-ui;padding:36px 20px}small{letter-spacing:2px}h1{margin:0 0 20px}section,details{padding:20px;background:white;border-radius:20px;margin-bottom:18px}#statusPanel{background:#113f39;color:white}input,button{box-sizing:border-box;padding:13px;border:1px solid #aec6be;font:inherit;border-radius:12px;width:100%;margin:6px 0 14px}button{background:#087462;color:white;font-weight:bold;cursor:pointer}#stop{background:white;color:#963b24;margin:0}a{color:#a0f5d4}summary{cursor:pointer}p{margin:8px 0}
 button:disabled{opacity:.5;cursor:default}#forget{background:white;color:#99372b}details{margin-top:14px}#notice{font-size:14px;color:#175f55}h1{font-size:clamp(23px,6vw,30px)}#holds a{color:#006450;font-weight:bold;display:block;padding:8px 0}#holds article+article{border-top:1px solid #aec6be;margin-top:12px;padding-top:12px}h2{font-size:18px;margin:0 0 8px}#profile:not([hidden]),.target{display:flex;align-items:center;gap:14px;padding:12px;background:#eef4f1;margin-bottom:14px;border-radius:14px;overflow-wrap:anywhere}#profile img,.target img{width:54px;height:54px;object-fit:cover;border-radius:50%}#mode{font-size:15px}#remember{width:18px;height:18px;vertical-align:middle;margin:8px 6px 8px 0}#members>div{border-top:1px solid #cddfd9;padding:12px 0}#members button{width:auto;margin:6px 8px 0 0;padding:8px 13px}#members strong{display:block}#members p{overflow-wrap:anywhere}#members button+button,#doneKey,#reloadUsers{color:#175f55;background:white}#issued{padding:12px;background:#eef4f1;border-radius:12px}#issued:not([hidden])~#members{display:none}#rememberNote{font-size:14px}#passBox{position:relative}#password{padding-right:54px}#eye{position:absolute;right:4px;top:10px;width:46px;height:46px;margin:0;padding:10px;background:transparent;color:#175f55;border:none;display:grid;place-items:center}#eye svg{width:24px;height:24px}#eye[aria-pressed=false] .slash{display:none}#eyeNote{font-size:14px;color:#924424}#finder>div:first-of-type{display:flex;gap:8px}#query{min-width:0}#findButton{margin-bottom:14px;width:auto;flex-shrink:0}#matches{max-height:310px;overflow-y:auto}#matches button{color:#153d39;text-align:left;margin:0 0 8px}#matches button:hover{border-color:#087462}#findMsg:empty{display:none}#findMsg{font-size:14px}
@@ -40,9 +40,13 @@ nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,5
 nav button{display:grid;justify-items:center;gap:4px;flex:1;white-space:nowrap;border:0;margin:0;padding:6px 0;background:none;color:#56716c;font-size:clamp(10px,2.9vw,12px)}
 nav svg{width:23px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
 nav [aria-current=page]{background:#e6f6ef;color:#00624e}
+#targetModes{display:grid;grid-template-columns:1.3fr 1fr;background:#edf4f1;padding:4px;gap:4px;border-radius:14px;margin-bottom:16px}
+#targetModes button{margin:0;padding:11px 2px;font-size:14px;border:0}
+#targetModes button[aria-pressed=false]{background:transparent;color:#27544c}
+#limitedState,#findMsg{overflow-wrap:anywhere}
 </style>
 <header><svg viewBox="0 0 36 36" aria-hidden=true><rect width="36" height="36" rx="11" fill="#087462"/><path d="M7 19H12L16 10L21 26L24 17H29" fill="none" stroke="white" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg><h1>ONLY-FIVE-HELPER</h1></header>
-<section id=statusPanel><div class=split><small>監視状況</small><b id=badge>未接続</b></div><div id=statusProfile hidden></div><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a><a id=pay hidden target=_blank rel=noreferrer>決済画面を開く ↗</a></section>
+<section id=statusPanel><div class=split><small>監視状況</small><b id=badge>未接続</b></div><div id=statusProfile hidden></div><p id=limitedState hidden></p><p id=msg aria-live=polite>未接続</p><a id=link hidden rel=noreferrer target=_blank>公式画面で確認 ↗</a><a id=pay hidden target=_blank rel=noreferrer>決済画面を開く ↗</a></section>
 <section id=settings><label>個人用の操作キー<input type=password id=token autocomplete=off placeholder="自分専用のキーを入力"></label><label><input id=remember type=checkbox checked>このブラウザで次回から自動ログイン</label><p id=rememberNote>操作キーと、今後登録するパスワードの暗号化コピーを保存します。共用端末ではチェックを外してください。</p><button id=connect>ログイン</button></section>
 
 <div id=privateArea hidden>
@@ -51,10 +55,14 @@ nav [aria-current=page]{background:#e6f6ef;color:#00624e}
 <section id=guide><h2>ご利用の流れ</h2><ol><li>ONLY-FIVEアカウントを登録</li><li>クリエイターを選択</li><li>監視を開始</li><li>メールか購入履歴から手動で決済</li></ol>
 <button id=register>ログイン情報を登録</button></section>
 <section id=controls>
-<div id=selection><form id=finder>
-<label for=query>クリエイターを探す</label>
-<div><input type=search id=query autocomplete=off maxlength=256 placeholder="名前・ID・公式URL"><button id=findButton type=submit>検索</button></div>
-<p id=findMsg role=status></p><div id=matches></div>
+<div id=selection>
+<div id=targetModes role=group aria-label="監視対象">
+<button id=byCreator aria-pressed=true>クリエイター指定</button>
+<button id=byLink aria-pressed=false>リンク指定</button>
+</div><form id=finder>
+<label for=query id=queryLabel>クリエイターを探す</label>
+<div><input type=search id=query autocomplete=off maxlength=256 placeholder="名前・ID・プロフィールURL" spellcheck=false autocapitalize=none><button id=findButton type=submit>検索</button></div>
+<p class=postMeta id=linkHint hidden>「?t=」を含むURLを貼り付けてください。この投稿だけを監視します。</p><p id=findMsg role=status></p><div id=matches></div>
 </form>
 
 <input type=hidden id=cid>
@@ -150,7 +158,7 @@ function renderState(s,action){
  $('controls').hidden=!s.login&&!s.active;
  $('selection').hidden=!!s.active;
  $('start').hidden=!!s.active||!s.login;
- $('start').textContent=/失敗|で停止|エラー|中断/.test(s.message)?'監視を再開・自動確保':'監視開始・自動確保';
+ $('start').textContent=pickedLink?'この限定投稿だけ監視・自動確保':/失敗|で停止|エラー|中断/.test(s.message)?'監視を再開・自動確保':'監視開始・自動確保';
  $('stop').hidden=!s.active||(s.sent&&!s.repeat);
  $('stop').textContent=s.resumeAt?'監視停止・自動再開を取り消す':s.sent?'次回の自動再開を取り消す':'監視停止';
  $('resume').hidden=!s.resumeAt;
@@ -164,16 +172,16 @@ function renderState(s,action){
  tabs.at(-1).hidden=s.slot!==0;
  if(first)navigate('home');
  if(action==='credentials')navigate('home');
- if(first&&!s.active&&!$('cid').value&&s.creator&&!$('query').value){$('cid').value=s.creator;preview()}
- $('recentPanel').hidden=!!s.active||!s.login||!recent.length;
- if(!$('recentPanel').hidden)renderList('recent',recent);
+ if(first&&!s.active&&!s.limited&&!$('cid').value&&s.creator&&!$('query').value){$('cid').value=s.creator;preview()}
+ $('recentPanel').hidden=linkMode||!!s.active||!s.login||!recent.length;
+ if(!s.active&&s.login)renderList('recent',recent);
  if(currentTab==='stars')renderStars();
  syncStar();
 }
 function editingAccount(action){return ['credentials','forget'].includes(action)}
 function choose(cid,info){
  if(monitoring)return;
- resetSearch();$('query').value='';$('cid').value=cid;
+ setTargetMode(false);$('cid').value=cid;
  navigate('home');
  if(info){
   ++profileVersion;clearTimeout(profileTimer);
@@ -197,7 +205,7 @@ function renderStars(){
 }
 function syncStar(){
  const cid=$('cid').value,active=stars.includes(cid);
- $('star').hidden=!cid||(!active&&!$('profile').querySelector('strong'));$('star').disabled=starBusy;
+ $('star').hidden=!!pickedLink||!cid||(!active&&!$('profile').querySelector('strong'));$('star').disabled=starBusy;
  $('star').setAttribute('aria-pressed',String(active));
  $('star').textContent=active?'★ お気に入りから削除':'☆ お気に入りに追加';
  $('starMsg').textContent='';
@@ -277,9 +285,57 @@ function preview(){
   }
  },500);
 }
-let searchVersion=0;
+let searchVersion=0,pickedLink=null,linkMode=false;
+const creatorHelp=$('mode').textContent;
+function setTargetMode(link){
+ linkMode=link;
+ resetSearch();$('query').value='';$('cid').value='';preview();
+ $('byCreator').setAttribute('aria-pressed',String(!link));
+ $('byLink').setAttribute('aria-pressed',String(link));
+ $('queryLabel').textContent=link?'限定投稿のURL':'クリエイターを探す';
+ $('query').placeholder=link?'https://only-five.jp/posts/…':'名前・ID・プロフィールURL';
+ $('query').inputMode=link?'url':'text';
+ $('findButton').textContent=link?'確認':'検索';
+ $('linkHint').hidden=!link;
+ $('recentPanel').hidden=link||!recent.length||!latest?.login||!!latest?.active;
+ $('mode').textContent=link?'約3秒ごとに確認し、在庫があれば価格を問わず自動確保します。確保の40分後に同じ投稿の監視を再開し、停止するまで繰り返します。支払いは手動です。':creatorHelp;
+}
+$('byCreator').onclick=()=>{if(linkMode)setTargetMode(false)};
+$('byLink').onclick=()=>{if(!linkMode)setTargetMode(true)};
+function clearLimited(){
+ pickedLink=null;
+ $('start').textContent='監視開始・自動確保';
+}
+function limitedLabel(info){
+ return '限定投稿 '+info.id+' ・ '+(info.title||'タイトルなし')+(info.price?' ・ '+info.price:'');
+}
+async function selectLimited(url){
+ const n=searchVersion;
+ $('query').value='';
+ $('findButton').disabled=true;
+ $('findMsg').textContent='限定投稿を確認中…';
+ try{
+  const r=await fetch(api+'/limited',{method:'POST',body:JSON.stringify({url}),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(18000)});
+  if(!r.ok)throw Error(r.status);
+  const info=await r.json();
+  if(n!==searchVersion||monitoring)return;
+  pickedLink={url,info};
+  $('cid').value=info.creator;
+  $('findMsg').textContent=limitedLabel(info)+' ・ '+(info.available?'在庫あり':'完売・在庫復活を監視できます');
+  $('profile').hidden=false;
+  const name=document.createElement('strong');name.textContent='クリエイター ID '+info.creator;
+  $('profile').replaceChildren(name);
+  if(info.photo?.startsWith('https://only-five.jp/uploads/post/image/'+info.id+'/')){
+   const img=document.createElement('img');img.referrerPolicy='no-referrer';img.alt='';img.onerror=()=>img.remove();img.src=info.photo;$('profile').prepend(img);
+  }
+  getProfile(info.creator).then(data=>{if(n===searchVersion)name.textContent=data.name+' ・ ID '+info.creator}).catch(()=>{});
+  $('start').textContent='この限定投稿だけ監視・自動確保';
+ }catch(e){
+  if(n===searchVersion)$('findMsg').textContent=e.message==='429'?'アクセス制限中です。時間をおいてください。':'限定投稿を確認できません。URLと公開状況をご確認ください。';
+ }finally{if(n===searchVersion)$('findButton').disabled=false}
+}
 function resetSearch(){
- clearTimeout(searchTimer);++searchVersion;
+ clearLimited();clearTimeout(searchTimer);++searchVersion;
  $('matches').replaceChildren();
  $('findMsg').textContent='';
  $('findButton').disabled=false;
@@ -294,6 +350,9 @@ async function search(){
  const query=$('query').value.trim();
  if(!query||monitoring||!key||$('findButton').disabled)return;
  resetSearch();
+ if(linkMode&&/^https:\/\/only-five\.jp\/posts\/[1-9]\d{0,15}\/?\?t=[A-Za-z0-9_-]+$/.test(query))return selectLimited(query);
+ if(!linkMode&&query.includes('/posts/')){$('findMsg').textContent='投稿URLは「リンク指定」で入力してください。';return}
+ if(linkMode||query.includes('?t=')||query.includes('/posts/')){$('findMsg').textContent='公式の限定投稿URLを省略せずに貼り付けてください。';return}
  const match=query.match(/^(?:https?:\/\/only-five\.jp\/creators\/)?(\d{1,10})\/?(?:[?#].*)?$/i);
  if(match&&Number(match[1])){$('cid').value=String(Number(match[1]));preview();return}
  if(/^https?:|^\d+$|\//i.test(query)||query.length>60){$('findMsg').textContent='名前・ID・公式プロフィールURLを確認してください。';return}
@@ -348,7 +407,8 @@ function postCard(row,h){
  sub.textContent='投稿 '+h.post+' ・ クリエイター '+h.creator;
  getProfile(h.creator).then(data=>{if(row.isConnected)sub.textContent=data.name+' ・ 投稿 '+h.post}).catch(()=>{});
  caption.append(title,sub);header.append(caption);row.append(header);
- cachedDetails('post:'+h.post,async()=>{
+ cachedDetails('post:'+(h.id||h.post),async()=>{
+  if(h.details)return h.details;
   const r=await fetch(api+'/post?id='+encodeURIComponent(h.post),{method:'POST',headers:{Authorization:'Bearer '+key},redirect:'error',cache:'no-store'});
   if(!r.ok)throw Error();
   return r.json();
@@ -483,17 +543,20 @@ const editing=editingAccount(action);
 if(!api)return $('msg').textContent='接続設定を確認してください';
 const cid=$('cid').value.trim();
 if(action==='start'&&!$('cid').value&&$('query').value.trim()){search();return}
+if(action==='start'&&linkMode&&!pickedLink){$('findMsg').textContent='限定投稿のURLを確認してください。';return}
 if(action==='start'&&!/^(?!0+$)\d{1,10}$/.test(cid)){$('findMsg').textContent='監視するクリエイターを選択してください。';$('query').focus();return}
 clearTimeout(timer);id=++serial;
 busyAction=action!=='status';
 const changing=action==='start'||action==='stop';
+const limitedStart=action==='start'&&!!pickedLink;
+if(limitedStart)body=JSON.stringify({url:pickedLink.url});
 if(changing){$('start').disabled=$('stop').disabled=true}
 if(action==='forget')clearPayments();
 const controller=new AbortController();
-const deadline=setTimeout(()=>controller.abort(),changing?12000:60000);
+const deadline=setTimeout(()=>controller.abort(),limitedStart?20000:changing?12000:60000);
 try{
 if(editing){$('start').disabled=true;$('save').disabled=$('forget').disabled=true;$('notice').textContent=action==='credentials'?'ONLY-FIVEにログインして確認中…':'処理中…'}
-const r=await fetch(api+'/'+action+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto=true&repeat=true':''),{method:'POST',body,signal:controller.signal,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
+const r=await fetch(api+'/'+(limitedStart?'start-limited':action)+(action==='start'?'?cid='+encodeURIComponent(cid)+'&auto=true&repeat=true':''),{method:'POST',body,signal:controller.signal,headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},redirect:'error',cache:'no-store'});
 if(!r.ok)throw Error(r.status);
 const s=await r.json();
 if(id!==serial)return;
@@ -520,7 +583,11 @@ $('loginName').textContent='ログイン名 ・ '+(s.displayName||s.nameStatus||
 $('forget').hidden=!s.login;
 $('save').disabled=!!s.active;
 $('forget').disabled=s.active||!s.login;
-if(s.active&&$('cid').value!==s.creator){$('cid').value=s.creator;preview()}
+if((s.active||$('privateArea').hidden)&&linkMode!==!!s.limited)setTargetMode(!!s.limited);
+$('limitedState').hidden=!s.active||!s.limited;
+$('limitedState').textContent=s.limited?limitedLabel(s.limited):'';
+if(s.active&&s.limited){$('cid').value='';preview()}
+if(s.active&&!s.limited&&$('cid').value!==s.creator){$('cid').value=s.creator;preview()}
 $('cid').disabled=$('finder').hidden=!!s.active;
 if(s.active){resetSearch();$('query').value=''}
 $('stop').disabled=!s.active||(s.sent&&!s.repeat);
@@ -543,7 +610,7 @@ if(!$('settings').hidden){
 $('settings').hidden=true;$('privateArea').hidden=false;
 $('identity').textContent=(s.slot?'利用者 '+s.slot:'オーナー')+' ・ '+(s.notify?'決済URL通知先はログインメール':'決済メール未設定');
 statusProfile(s.creator);
-$('msg').textContent=s.message==='停止中'?(s.login?'クリエイターを選んで監視を開始できます。':'まずはログイン情報を登録してください。'):s.message.replace(/^監視中 ・ /,'');
+$('msg').textContent=s.message==='停止中'?(s.login?'監視対象を選んでください。':'まずはログイン情報を登録してください。'):s.message.replace(/^監視中 ・ /,'');
 $('start').disabled=!s.login||s.active||(!s.post&&s.until>Date.now());
 if(s.until&&!s.post)$('msg').textContent+=' ・ 画面のリンクは '+new Date(s.until).toLocaleTimeString('ja-JP')+' まで表示';
 $('link').textContent=s.sent?'Stripeで支払う ↗':'投稿を開く ↗';
@@ -557,6 +624,11 @@ nextCheck(delay);
 }catch(e){
 if(id!==serial)return;
 if(e.message==='403'){logout();$('msg').textContent='操作キーを確認してください';return}
+if(limitedStart&&['400','422','429'].includes(e.message)){
+ $('start').disabled=false;
+ $('findMsg').textContent=e.message==='429'?'アクセス制限中です。時間をおいてください。':'限定投稿を再確認できませんでした。監視は開始されていません。';
+ nextCheck();return;
+}
 if(changing){
  badge('wait','↻ 状態確認中');
  $('msg').textContent=(action==='start'?'開始':'停止')+'の結果を確認中です。操作は再送しません。';
@@ -591,6 +663,7 @@ finally{
 }
 function logout(remove=true){
  if(remove){if(slot!==null)deviceCopy(slot,null).catch(()=>{});try{localStorage.removeItem(storageName)}catch{}}
+ $('limitedState').hidden=true;$('limitedState').textContent='';
  ++session;latest=null;stars=[];recent=[];starBusy=false;
  $('recent').replaceChildren();$('starList').replaceChildren();$('mailResult').textContent=$('counts').textContent='';
  navigate('home');

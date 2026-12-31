@@ -10,6 +10,12 @@ async function fake(url,options={}){
  if(url.endsWith('/creators/110'))return new Response(null,{status:503,headers:{'Retry-After':'60'}});
  if(url.endsWith('/creators/111'))return new Response(null,{status:429});
  if(url.endsWith('/creators/112'))throw new TypeError('simulated network failure');
+ if(url.endsWith('/posts/2?t=demoSecret')||url.endsWith('/posts/1?t=emptySecret')){
+  const empty=url.includes('emptySecret');
+  const href=options.headers?.Cookie==='session=second'?'/posts/2/charge_confirmation?t=demoSecret':'/login';
+  return html('<a class="profile-link" href="/creators/106"></a><div class="post-container"><h5 class="remains-count">'+(empty?'完売':'残り1枚 / 5枚中')+'</h5><div class="post-title">リンク専用テスト</div><div class="post-price">￥2,000</div><a class="buy-button" href="'+href+'">購入する</a></div><div class="latest-posts"><a href="/posts/999"><div class="remains-count">残り2枚</div></a></div>');
+ }
+ if(url.endsWith('/posts/2/charge_confirmation?t=demoSecret')&&options.headers.Cookie==='session=second')return fake('https://only-five.jp/posts/2/charge_confirmation',options);
  if(url.endsWith('/creators/109'))return html('<div>unexpected</div>');
  if(url.endsWith('/creators/106'))return html('<a href="/posts/2"><div class="remains-count">残り１枚</div></a>');
  if(url.endsWith('/creators/105')&&++checks===1)return html('<a href="/posts/1"><span class="remains-count">残り０枚</span></a>');
